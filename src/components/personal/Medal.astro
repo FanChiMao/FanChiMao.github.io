@@ -10,16 +10,18 @@ import { Icon } from 'astro-icon/components';
 interface Props {
   icon: string;
   class?: string;
+  /** Full SVG instead of a sprite reference, for copies that may outlive their page (the toast). */
+  inline?: boolean;
   [attr: `data-${string}`]: string | undefined;
 }
-const { icon, class: cls, ...rest } = Astro.props;
+const { icon, class: cls, inline = false, ...rest } = Astro.props;
 ---
 
 <span class:list={['medal', cls, { 'medal--hz': icon === '52hz' }]} aria-hidden="true" {...rest}>
   <span class="medal__rim"></span>
   <span class="medal__face">
-    {icon === '52hz' ? <span class="medal__hz medal__icon">52Hz</span> : <Icon name={`lucide:${icon}`} class="medal__icon" />}
-    <Icon name="lucide:lock" class="medal__lock" />
+    {icon === '52hz' ? <span class="medal__hz medal__icon">52Hz</span> : <Icon name={`lucide:${icon}`} class="medal__icon" is:inline={inline} />}
+    <Icon name="lucide:lock" class="medal__lock" is:inline={inline} />
   </span>
   <span class="medal__shine"></span>
 </span>

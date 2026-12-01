@@ -114,54 +114,59 @@ const vt = `album-${id.replace(/_/g, '-')}`;
 
 <script>
   import PhotoSwipeLightbox from 'photoswipe/lightbox';
+  import { onPage, onLeave } from '@/lib/page';
   import 'photoswipe/style.css';
 
-  const lightbox = new PhotoSwipeLightbox({
-    gallery: '[data-pswp-gallery]',
-    children: 'a',
-    pswpModule: () => import('photoswipe'),
-    bgOpacity: 0.94,
-    showHideAnimationType: 'zoom',
-    paddingFn: (viewport) => (viewport.x < 700 ? { top: 0, bottom: 96, left: 0, right: 0 } : { top: 32, bottom: 110, left: 64, right: 64 }),
-  });
-
-  lightbox.on('uiRegister', () => {
-    lightbox.pswp?.ui?.registerElement({
-      name: 'caption',
-      order: 9,
-      isButton: false,
-      appendTo: 'root',
-      onInit: (el, pswp) => {
-        const render = () => {
-          const a = pswp.currSlide?.data.element as HTMLAnchorElement | undefined;
-          el.replaceChildren();
-          const add = (tag: string, text: string, cls?: string) => {
-            const node = document.createElement(tag);
-            node.textContent = text;
-            if (cls) node.className = cls;
-            el.append(node);
-          };
-          if (a?.dataset.heading) add('strong', a.dataset.heading);
-          (a?.dataset.body ?? '').split('\n').filter(Boolean).forEach((line) => add('span', line));
-          // Date and camera settings (from EXIF) on one quiet line.
-          const meta = [a?.dataset.date, a?.dataset.shot].filter(Boolean).join('  ·  ');
-          if (meta) add('small', meta, 'pswp__meta');
-          if (a?.dataset.link) {
-            const link = document.createElement('a');
-            link.href = a.dataset.link;
-            link.target = '_blank';
-            link.rel = 'noopener';
-            link.textContent = `📍 ${a.dataset.linkLabel ?? 'Map'}`;
-            el.append(link);
-          }
-          el.hidden = el.childElementCount === 0;
-        };
-        pswp.on('change', render);
-        render();
-      },
+  // Per page: the client-side router (lib/router.ts) swaps pages in without a reload.
+  onPage((signal) => {
+    const lightbox = new PhotoSwipeLightbox({
+      gallery: '[data-pswp-gallery]',
+      children: 'a',
+      pswpModule: () => import('photoswipe'),
+      bgOpacity: 0.94,
+      showHideAnimationType: 'zoom',
+      paddingFn: (viewport) => (viewport.x < 700 ? { top: 0, bottom: 96, left: 0, right: 0 } : { top: 32, bottom: 110, left: 64, right: 64 }),
     });
+
+    lightbox.on('uiRegister', () => {
+      lightbox.pswp?.ui?.registerElement({
+        name: 'caption',
+        order: 9,
+        isButton: false,
+        appendTo: 'root',
+        onInit: (el, pswp) => {
+          const render = () => {
+            const a = pswp.currSlide?.data.element as HTMLAnchorElement | undefined;
+            el.replaceChildren();
+            const add = (tag: string, text: string, cls?: string) => {
+              const node = document.createElement(tag);
+              node.textContent = text;
+              if (cls) node.className = cls;
+              el.append(node);
+            };
+            if (a?.dataset.heading) add('strong', a.dataset.heading);
+            (a?.dataset.body ?? '').split('\n').filter(Boolean).forEach((line) => add('span', line));
+            // Date and camera settings (from EXIF) on one quiet line.
+            const meta = [a?.dataset.date, a?.dataset.shot].filter(Boolean).join('  ·  ');
+            if (meta) add('small', meta, 'pswp__meta');
+            if (a?.dataset.link) {
+              const link = document.createElement('a');
+              link.href = a.dataset.link;
+              link.target = '_blank';
+              link.rel = 'noopener';
+              link.textContent = `📍 ${a.dataset.linkLabel ?? 'Map'}`;
+              el.append(link);
+            }
+            el.hidden = el.childElementCount === 0;
+          };
+          pswp.on('change', render);
+          render();
+        },
+      });
+    });
+    lightbox.init();
+    onLeave(signal, () => lightbox.destroy());
   });
-  lightbox.init();
 </script>
 
 <style>

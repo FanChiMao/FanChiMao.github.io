@@ -10,15 +10,17 @@ import Medal from './Medal.astro';
 import { ACHIEVEMENTS } from '@/lib/passport';
 ---
 
-<div class="ptoast" data-ptoast role="status" aria-live="polite" hidden></div>
+<!-- Persisted across client-side page changes, so a toast on screen is not cut off. -->
+<div class="ptoast" data-ptoast role="status" aria-live="polite" hidden transition:persist="ptoast"></div>
 <!-- One badge per achievement, cloned into the toast (badges are language-independent). -->
 <template data-ptoast-medals>
-  {ACHIEVEMENTS.map((a) => <Medal icon={a.icon} class="ptoast__medal" data-medal={a.id} />)}
+  {ACHIEVEMENTS.map((a) => <Medal icon={a.icon} class="ptoast__medal" data-medal={a.id} inline />)}
 </template>
 
 <script>
   import { markSeen, track, unseen, type AchievementId } from '@/lib/passport';
   import { startSync } from '@/lib/passport-stats';
+  import { onPage } from '@/lib/page';
 
   // Anonymous badge stats: register this browser and report its badges (personal world only).
   startSync();
@@ -40,17 +42,19 @@ import { ACHIEVEMENTS } from '@/lib/passport';
   const onPassportPage = () => !!document.querySelector('[data-passport]');
 
   // ---- Event sources in the personal world
-  const chapter = document.querySelector<HTMLElement>('[data-chapter]')?.dataset.chapter;
-  if (chapter) track('visit', chapter);
+  onPage(() => {
+    const chapter = document.querySelector<HTMLElement>('[data-chapter]')?.dataset.chapter;
+    if (chapter) track('visit', chapter);
+    // Opening an album page.
+    const album = location.pathname.match(/\/personal\/gallery\/([^/]+)\/?$/)?.[1];
+    if (album) track('album', album);
+  });
   document.addEventListener('breach', () => track('breach'));
   if (new Date().getHours() < 4) track('night');
   document.addEventListener('meteor', () => track('meteor'));
   document.addEventListener('whale-touch', () => track('whale-touch'));
   document.addEventListener('boat', () => track('boat'));
   document.addEventListener('boat-sun', () => track('boat-sun'));
-  // Opening an album page.
-  const album = location.pathname.match(/\/personal\/gallery\/([^/]+)\/?$/)?.[1];
-  if (album) track('album', album);
 
   // ---- Stack up to three toasts; keep the rest pending until a card leaves.
   const queue: AchievementId[] = [];

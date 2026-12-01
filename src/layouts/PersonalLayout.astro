@@ -1,5 +1,6 @@
 ---
 import Base from './Base.astro';
+import { ClientRouter } from 'astro:transitions';
 import Nav from '@/components/Nav.astro';
 import Footer from '@/components/Footer.astro';
 import PassportToast from '@/components/personal/PassportToast.astro';
@@ -36,7 +37,11 @@ const passportStrings = JSON.stringify({
 ---
 
 <Base {lang} {path} world="personal" fullTitle={title ? `${title} · 52Hz Fan` : p.meta.title} description={description ?? p.meta.description} ogAlt={p.meta.title} {noindex}>
-  <slot name="head" slot="head" />
+  <Fragment slot="head">
+    <!-- Client-side navigation between personal pages, so the background music never stops (lib/router.ts). -->
+    <ClientRouter />
+    <slot name="head" />
+  </Fragment>
   <Nav {lang} {path} world="personal" {overlay} />
   <main id="main" class="pw" data-chapter={chapter}>
     <slot />
@@ -46,3 +51,9 @@ const passportStrings = JSON.stringify({
   <Footer {lang} {path} />
   <PassportToast />
 </Base>
+
+<script>
+  import { setupRouter } from '@/lib/router';
+
+  setupRouter();
+</script>

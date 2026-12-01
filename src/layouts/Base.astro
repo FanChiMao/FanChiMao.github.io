@@ -160,15 +160,27 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
     <script>
       import { swapLanguage, warm, handleHistory } from '@/lib/lang-swap';
       import { setupScrollbar } from '@/lib/scrollbar';
+      import { onPage } from '@/lib/page';
 
-      const bar = document.querySelector<HTMLElement>('[data-scrollbar]');
-      if (bar && document.documentElement.classList.contains('has-overlay-scrollbar')) setupScrollbar(bar);
+      // Personal pages navigate client-side (lib/router.ts) so the background music keeps playing:
+      // a page this script would load goes through the router there, and loads normally elsewhere.
+      const routed = !!document.querySelector('meta[name="astro-view-transitions-enabled"]');
+      const go = (href: string, replace = false) => {
+        if (routed) document.dispatchEvent(new CustomEvent('pw:navigate', { detail: { href, replace } }));
+        else if (replace) location.replace(href);
+        else location.assign(href);
+      };
+
+      onPage((signal) => {
+        const bar = document.querySelector<HTMLElement>('[data-scrollbar]');
+        if (bar && document.documentElement.classList.contains('has-overlay-scrollbar')) setupScrollbar(bar, signal);
+      });
 
       // ---- Language links ([data-lang-link])
       // Personal world: swap text in place (no reload). Elsewhere, or if the swap is not
       // possible: prefetch on intent, remember the scroll spot and navigate.
       const inPlace = document.documentElement.dataset.world === 'personal';
-      if (inPlace) handleHistory();
+      if (inPlace) handleHistory((href) => go(href, true));
 
       const prefetched = new Set<string>();
       const canPrefetch = document.createElement('link').relList.supports?.('prefetch');
@@ -193,10 +205,12 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
         }, { passive: true });
       }
       // Opening the nav language menu is already a strong signal: warm every option.
-      document.querySelector<HTMLDetailsElement>('[data-lang-menu]')?.addEventListener('toggle', (ev) => {
-        const menu = ev.currentTarget as HTMLDetailsElement;
-        if (menu.open) menu.querySelectorAll<HTMLAnchorElement>('a[data-lang-link]').forEach(prefetch);
-      });
+      onPage(() =>
+        document.querySelector<HTMLDetailsElement>('[data-lang-menu]')?.addEventListener('toggle', (ev) => {
+          const menu = ev.currentTarget as HTMLDetailsElement;
+          if (menu.open) menu.querySelectorAll<HTMLAnchorElement>('a[data-lang-link]').forEach(prefetch);
+        }),
+      );
 
       /** Remember which section (and how far into it) is at the top, for the page we load next. */
       const rememberSpot = (to: string) => {
@@ -216,6 +230,7 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
         } catch {}
       };
 
+      // Capture phase: decide before the personal-world router sees the click.
       document.addEventListener('click', (ev) => {
         const a = langLink(ev);
         if (!a || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
@@ -235,9 +250,9 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
         swapLanguage(href).then((ok) => {
           if (ok) return;
           rememberSpot(href);
-          location.assign(href);
+          go(href);
         });
-      });
+      }, true);
 
       // ---- Scroll reveal
       const reveal = new IntersectionObserver(
@@ -251,7 +266,7 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
         },
         { rootMargin: '0px 0px -8% 0px', threshold: 0.08 },
       );
-      document.querySelectorAll('[data-reveal]').forEach((el) => reveal.observe(el));
+      onPage(() => document.querySelectorAll('[data-reveal]:not(.is-visible)').forEach((el) => reveal.observe(el)));
 
       // ---- Cursor spotlight on cards
       document.addEventListener(
@@ -267,28 +282,40 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
       );
 
       // ---- Theme toggle (buttons carry data-theme-toggle)
-      document.querySelectorAll('[data-theme-toggle]').forEach((btn) =>
-        btn.addEventListener('click', () => {
-          const d = document.documentElement;
-          const next = d.dataset.theme === 'dark' ? 'light' : 'dark';
-          const apply = () => {
-            d.dataset.theme = next;
-            try {
-              localStorage.setItem('theme', next);
-            } catch {}
-          };
-          const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-          // A page with its own theme scene (the personal hero's sunrise / moonrise) animates itself.
-          if (!document.startViewTransition || reduce || document.querySelector('[data-theme-scene]')) return apply();
-          document.startViewTransition(apply);
-        }),
-      );
+      document.addEventListener('click', (ev) => {
+        if (!(ev.target as Element).closest?.('[data-theme-toggle]')) return;
+        const d = document.documentElement;
+        const next = d.dataset.theme === 'dark' ? 'light' : 'dark';
+        const apply = () => {
+          d.dataset.theme = next;
+          try {
+            localStorage.setItem('theme', next);
+          } catch {}
+        };
+        const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        // A page with its own theme scene (the personal hero's sunrise / moonrise) animates itself.
+        if (!document.startViewTransition || reduce || document.querySelector('[data-theme-scene]')) return apply();
+        document.startViewTransition(apply);
+      });
 
       // ---- Shared media dialog: [data-video="<youtube id>"] or [data-image="<url>"]
-      const dialog = document.getElementById('media-dialog') as HTMLDialogElement;
-      const body = dialog.querySelector<HTMLElement>('[data-dialog-body]')!;
+      // (one per page: the personal-world router brings a new one with each page)
+      let dialog: HTMLDialogElement;
+      let body: HTMLElement;
+      onPage((signal) => {
+        const dlg = document.getElementById('media-dialog') as HTMLDialogElement;
+        const box = dlg.querySelector<HTMLElement>('[data-dialog-body]')!;
+        [dialog, body] = [dlg, box];
+        dlg.addEventListener('click', (ev) => {
+          if (ev.target === dlg || (ev.target as Element).closest('[data-dialog-close]')) dlg.close();
+        });
+        dlg.addEventListener('close', () => box.replaceChildren());
+        // Leaving with a video open: stop it.
+        signal.addEventListener('abort', () => box.replaceChildren());
+      });
+      // Capture phase: the trigger may be a link, which the personal-world router would follow.
       document.addEventListener('click', (ev) => {
-        const trigger = (ev.target as Element).closest<HTMLElement>('[data-video], [data-image]');
+        const trigger = (ev.target as Element).closest?.<HTMLElement>('[data-video], [data-image]');
         if (!trigger) return;
         ev.preventDefault();
         body.replaceChildren();
@@ -308,19 +335,16 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
           body.append(img);
         }
         dialog.showModal();
-      });
-      dialog.addEventListener('click', (ev) => {
-        if (ev.target === dialog || (ev.target as Element).closest('[data-dialog-close]')) dialog.close();
-      });
-      dialog.addEventListener('close', () => body.replaceChildren());
+      }, true);
     </script>
 
     <script>
       // 52Hz Logbook event sources that exist on every page (lib/passport.ts decides what unlocks).
       import { LOCALE_OF, track } from '@/lib/passport';
+      import { onPage } from '@/lib/page';
 
       const reportLang = () => track('lang', LOCALE_OF[document.documentElement.lang] ?? document.documentElement.lang);
-      reportLang();
+      onPage(reportLang);
       document.addEventListener('langswap', reportLang);
       // One entry per local calendar day, for the "regular" badge.
       const today = new Date();
@@ -360,13 +384,11 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
         if ((e.target as Element).matches?.('.ba__range')) track('restore');
       });
       // Theme changes on a page with its own sunrise / moonlit scene (the personal hero).
-      document.querySelectorAll('[data-theme-toggle]').forEach((btn) =>
-        btn.addEventListener('click', () => {
-          if (!document.querySelector('[data-theme-scene]')) return;
-          // The main toggle handler has already flipped data-theme by now.
-          requestAnimationFrame(() => track('scene-theme', document.documentElement.dataset.theme ?? ''));
-        }),
-      );
+      document.addEventListener('click', (ev) => {
+        if (!(ev.target as Element).closest?.('[data-theme-toggle]') || !document.querySelector('[data-theme-scene]')) return;
+        // The main toggle handler has already flipped data-theme by now.
+        requestAnimationFrame(() => track('scene-theme', document.documentElement.dataset.theme ?? ''));
+      });
     </script>
 
     <style is:global>

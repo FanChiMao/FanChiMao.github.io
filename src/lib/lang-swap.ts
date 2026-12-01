@@ -115,7 +115,8 @@ export async function swapLanguage(url: string, { push = true } = {}): Promise<b
     // Keep in-page state carried by the hash (e.g. a gallery filter).
     const to = new URL(url, location.href);
     if (!to.hash) to.hash = location.hash;
-    history.pushState({ langSwap: true }, '', to);
+    // Same page, so keep the client-side router's fields (index, scroll) on the new entry too.
+    history.pushState({ ...(history.state ?? {}), langSwap: true }, '', to);
   }
   syncHead(doc);
   for (const p of patches) p();
@@ -128,10 +129,27 @@ export async function swapLanguage(url: string, { push = true } = {}): Promise<b
   return true;
 }
 
-/** Back/Forward between swapped locales. */
-export function handleHistory() {
-  addEventListener('popstate', (ev) => {
-    if (!ev.state?.langSwap) return;
-    swapLanguage(location.href, { push: false }).then((ok) => ok || location.reload());
-  });
+/** A path without its locale prefix: '/zh-tw/personal/journey/' -> '/personal/journey/'. */
+const bare = (path: string) => path.replace(/^\/(?:zh-tw|zh-cn|ja)(?=\/|$)/, '').replace(/\/+$/, '') || '/';
+
+/**
+ * Back/Forward between swapped locales. `fallback` loads the entry's page when it cannot be
+ * swapped in place (default: reload).
+ *
+ * With the personal world's client-side router, Back can also lead to another page that was left
+ * after a language switch: only this page in another language is handled here (in the capture
+ * phase, ahead of the router); the router loads any other page.
+ */
+export function handleHistory(fallback: (href: string) => void = () => location.reload()) {
+  addEventListener(
+    'popstate',
+    (ev) => {
+      if (!ev.state?.langSwap) return;
+      const shown = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href;
+      if (shown && bare(new URL(shown).pathname) !== bare(location.pathname)) return;
+      ev.stopImmediatePropagation();
+      swapLanguage(location.href, { push: false }).then((ok) => ok || fallback(location.href));
+    },
+    true,
+  );
 }

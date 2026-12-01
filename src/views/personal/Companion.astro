@@ -422,248 +422,265 @@ for (const i of byDate) {
   import { track } from '@/lib/passport';
   import { canLike, getLikes, likedPosts, setLike, startSync, statsEnabled } from '@/lib/passport-stats';
   import type { Pet } from '@/lib/ajie-pet/pet';
-  const root = document.querySelector<HTMLElement>('[data-ajie]');
-  if (root) {
-    // ---- Pixel Ajie (loaded only when on; off by default for reduced motion; remembered).
-    let pet: Pet | null = null;
-    const petBtn = root.querySelector<HTMLButtonElement>('[data-pet-toggle]');
-    const PET_KEY = 'ajie:pet:v1';
-    const setPet = async (on: boolean) => {
-      petBtn?.setAttribute('aria-pressed', String(on));
-      if (!on) {
+  import { onPage, onLeave } from '@/lib/page';
+
+  // Per page: the client-side router (lib/router.ts) swaps pages in without a reload.
+  onPage((signal) => {
+    const root = document.querySelector<HTMLElement>('[data-ajie]');
+    if (root) {
+      // The inline script at the top of the page sets these on a full load; a page swapped in by
+      // the client-side router gets them here, before anything is drawn.
+      try {
+        if (localStorage.getItem('ajie:ai-illustrations:v1') === 'hide') root.dataset.aiIllustrations = 'hide';
+        const v = localStorage.getItem('ajie:view:v1');
+        if (v === 'calendar' || v === 'timeline') root.dataset.view = v;
+      } catch {}
+      // ---- Pixel Ajie (loaded only when on; off by default for reduced motion; remembered).
+      let pet: Pet | null = null;
+      const petBtn = root.querySelector<HTMLButtonElement>('[data-pet-toggle]');
+      const PET_KEY = 'ajie:pet:v1';
+      const setPet = async (on: boolean) => {
+        petBtn?.setAttribute('aria-pressed', String(on));
+        if (!on) {
+          pet?.destroy();
+          pet = null;
+          return;
+        }
+        if (pet) return;
+        const { startPet } = await import('@/lib/ajie-pet/pet');
+        if (pet || signal.aborted || petBtn?.getAttribute('aria-pressed') !== 'true') return;
+        pet = startPet({ meow: () => petBtn?.dataset.meow ?? 'Meow!', perch: root.querySelector<HTMLElement>('.ajie__ig') });
+      };
+      if (petBtn) {
+        let want = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        try {
+          const v = localStorage.getItem(PET_KEY);
+          if (v) want = v === 'on';
+        } catch {}
+        petBtn.addEventListener('click', () => {
+          const on = petBtn.getAttribute('aria-pressed') !== 'true';
+          try {
+            localStorage.setItem(PET_KEY, on ? 'on' : 'off');
+          } catch {}
+          setPet(on);
+        });
+        setPet(want);
+      }
+      // He lives on <body>, which the next page replaces: take him along when the page is left.
+      onLeave(signal, () => {
         pet?.destroy();
         pet = null;
-        return;
-      }
-      if (pet) return;
-      const { startPet } = await import('@/lib/ajie-pet/pet');
-      if (pet || petBtn?.getAttribute('aria-pressed') !== 'true') return;
-      pet = startPet({ meow: () => petBtn?.dataset.meow ?? 'Meow!', perch: root.querySelector<HTMLElement>('.ajie__ig') });
-    };
-    if (petBtn) {
-      let want = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-      try {
-        const v = localStorage.getItem(PET_KEY);
-        if (v) want = v === 'on';
-      } catch {}
-      petBtn.addEventListener('click', () => {
-        const on = petBtn.getAttribute('aria-pressed') !== 'true';
-        try {
-          localStorage.setItem(PET_KEY, on ? 'on' : 'off');
-        } catch {}
-        setPet(on);
       });
-      setPet(want);
-    }
 
-    // ---- Calendar months: one at a time, newest first; the arrows step through them.
-    const cal = root.querySelector<HTMLElement>('[data-cal]');
-    const monthEls = Array.from(root.querySelectorAll<HTMLElement>('[data-month]'));
-    let month = monthEls.length - 1;
-    const paintMonth = () => {
-      if (!cal || !monthEls.length) return;
-      cal.classList.add('is-paged');
-      root.querySelector<HTMLElement>('[data-cal-nav]')!.hidden = false;
-      monthEls.forEach((el, k) => (el.hidden = k !== month));
-      root.querySelector('[data-cal-label]')!.textContent = monthEls[month].dataset.label ?? '';
-      root.querySelectorAll<HTMLButtonElement>('[data-cal-step]').forEach((b) => (b.disabled = month + Number(b.dataset.calStep) < 0 || month + Number(b.dataset.calStep) >= monthEls.length));
-    };
-    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    /** One month back (-1) or on (+1), sliding in from that side. */
-    const step = (by: number) => {
-      const to = Math.min(monthEls.length - 1, Math.max(0, month + by));
-      if (to === month) return;
-      month = to;
-      paintMonth();
-      if (reduceMotion) return;
-      const el = monthEls[month];
-      el.classList.remove('slide-next', 'slide-prev');
-      void el.offsetWidth; // restart the animation
-      el.classList.add(by > 0 ? 'slide-next' : 'slide-prev');
-    };
-    root.querySelectorAll<HTMLButtonElement>('[data-cal-step]').forEach((b) => b.addEventListener('click', () => step(Number(b.dataset.calStep))));
-    // Phones: swipe the month sideways (left for the next month, right for the one before).
-    if (cal) {
-      let x0 = 0, y0 = 0, tracking = false;
-      cal.addEventListener(
-        'touchstart',
-        (e) => {
-          tracking = e.touches.length === 1;
-          x0 = e.touches[0].clientX;
-          y0 = e.touches[0].clientY;
-        },
-        { passive: true },
-      );
-      cal.addEventListener(
-        'touchmove',
-        (e) => {
-          // Mostly vertical: the reader is scrolling the page, not switching months.
-          if (tracking && Math.abs(e.touches[0].clientY - y0) > Math.abs(e.touches[0].clientX - x0) * 1.2 && Math.abs(e.touches[0].clientY - y0) > 10) tracking = false;
-        },
-        { passive: true },
-      );
-      cal.addEventListener('touchend', (e) => {
-        if (!tracking) return;
-        tracking = false;
-        const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
-        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
-      });
-      cal.addEventListener('touchcancel', () => (tracking = false));
-    }
-    paintMonth();
-    // After a language swap the month names are new: repaint the label.
-    document.addEventListener('langswap', paintMonth);
-
-    // ---- Grid / calendar view (remembered in this browser).
-    const viewBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-view-btn]'));
-    const paintView = () => {
-      viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.viewBtn === root.dataset.view)));
-      if (root.dataset.view) track('ajie-view', root.dataset.view);
-    };
-    paintView();
-    viewBtns.forEach((b) =>
-      b.addEventListener('click', () => {
-        if (b.dataset.viewBtn !== root.dataset.view) pet?.react('view');
-        root.dataset.view = b.dataset.viewBtn;
-        try {
-          localStorage.setItem('ajie:view:v1', root.dataset.view!);
-        } catch {}
-        paintView();
-      }),
-    );
-    document.addEventListener('langswap', paintView);
-
-    // ---- Illustrations / photos: what each post opens on (remembered in this browser).
-    const artBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-ai-set]'));
-    const paintAiPreference = () => artBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.aiSet === (root.dataset.aiIllustrations === 'hide' ? 'hide' : 'show'))));
-    paintAiPreference();
-    artBtns.forEach((b) =>
-      b.addEventListener('click', () => {
-        const next = b.dataset.aiSet === 'hide' ? 'hide' : 'show';
-        if (root.dataset.aiIllustrations === next) return;
-        root.dataset.aiIllustrations = next;
-        try {
-          localStorage.setItem('ajie:ai-illustrations:v1', next);
-        } catch {}
-        paintAiPreference();
-        document.dispatchEvent(new Event('ajie-ai-change'));
-      }),
-    );
-    document.addEventListener('langswap', paintAiPreference);
-
-    const dialogs = Array.from(root.querySelectorAll<HTMLDialogElement>('dialog[data-post]'));
-    // The last photo of a long post (four slides or more).
-    root.addEventListener('pmedia:end', (e) => {
-      const d = (e.target as Element).closest<HTMLElement>('dialog[data-post]');
-      if (d && ((e as CustomEvent<{ count: number }>).detail?.count ?? 0) >= 4) {
-        track('ajie-album-end', d.dataset.slug ?? '');
-        pet?.react('album-end');
-      }
-    });
-    const tiles = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-open]'));
-    let opener: HTMLElement | null = null;
-    /**
-     * The order the arrows walk, matching what the reader sees: the grid runs newest first (left
-     * to right, top to bottom), the calendar runs by date (older on the left, newer on the right).
-     */
-    const sequence = () =>
-      root.dataset.view === 'calendar'
-        ? dialogs.map((_, i) => i).sort((a, b) => (dialogs[a].dataset.date ?? '').localeCompare(dialogs[b].dataset.date ?? '') || b - a)
-        : root.dataset.view === 'timeline'
-          ? dialogs.map((_, i) => i).sort((a, b) => (dialogs[b].dataset.date ?? '').localeCompare(dialogs[a].dataset.date ?? '') || a - b)
-          : dialogs.map((_, i) => i);
-    const open = (i: number) => {
-      const d = dialogs[i];
-      if (!d) return;
-      dialogs.forEach((x) => x !== d && x.open && x.close());
-      const seq = sequence();
-      const at = seq.indexOf(i);
-      d.querySelectorAll<HTMLElement>('[data-step]').forEach((b) => {
-        const to = seq[at + Number(b.dataset.step)];
-        b.hidden = to === undefined;
-        b.dataset.to = to === undefined ? '' : String(to);
-      });
-      if (!d.open) d.showModal();
-      pet?.react('open', d);
-      track('ajie-post', d.dataset.slug ?? String(i));
-    };
-    tiles.forEach((t) =>
-      t.addEventListener('click', () => {
-        opener = t;
-        open(Number(t.dataset.open));
-      }),
-    );
-    // ---- Likes: optimistic heart, server count when it answers.
-    if (statsEnabled) {
-      startSync();
-      const counts = new Map<string, number>();
-      const liked = likedPosts();
-      const paint = () => {
-        root.querySelectorAll<HTMLElement>('[data-tile-likes]').forEach((el) => {
-          const n = counts.get(el.dataset.tileLikes!) ?? 0;
-          el.querySelector('b')!.textContent = String(n);
-          el.hidden = n === 0;
-        });
-        root.querySelectorAll<HTMLButtonElement>('[data-like]').forEach((b) => {
-          const id = b.dataset.like!;
-          const on = liked.has(id);
-          b.hidden = !canLike() && !counts.has(id);
-          b.disabled = !canLike();
-          b.setAttribute('aria-pressed', String(on));
-          b.setAttribute('aria-label', (on ? b.dataset.labelOn : b.dataset.labelOff) ?? '');
-          b.querySelector<HTMLElement>('[data-like-count]')!.textContent = String(counts.get(id) ?? 0);
-        });
+      // ---- Calendar months: one at a time, newest first; the arrows step through them.
+      const cal = root.querySelector<HTMLElement>('[data-cal]');
+      const monthEls = Array.from(root.querySelectorAll<HTMLElement>('[data-month]'));
+      let month = monthEls.length - 1;
+      const paintMonth = () => {
+        if (!cal || !monthEls.length) return;
+        cal.classList.add('is-paged');
+        root.querySelector<HTMLElement>('[data-cal-nav]')!.hidden = false;
+        monthEls.forEach((el, k) => (el.hidden = k !== month));
+        root.querySelector('[data-cal-label]')!.textContent = monthEls[month].dataset.label ?? '';
+        root.querySelectorAll<HTMLButtonElement>('[data-cal-step]').forEach((b) => (b.disabled = month + Number(b.dataset.calStep) < 0 || month + Number(b.dataset.calStep) >= monthEls.length));
       };
-      paint();
-      getLikes().then((c) => {
-        if (c) for (const [k, v] of Object.entries(c)) counts.set(k, v);
-        paint();
-      });
-      root.querySelectorAll<HTMLButtonElement>('[data-like]').forEach((b) =>
-        b.addEventListener('click', async () => {
-          const id = b.dataset.like!;
-          const on = !liked.has(id);
-          const before = counts.get(id) ?? 0;
-          // Optimistic: flip straight away, then settle on the server's number.
-          if (on) liked.add(id);
-          else liked.delete(id);
-          counts.set(id, Math.max(0, before + (on ? 1 : -1)));
-          b.classList.toggle('is-popping', on);
-          pet?.react(on ? 'like' : 'unlike');
-          paint();
-          const server = await setLike(id, on);
-          if (server === null) {
-            if (on) liked.delete(id);
-            else liked.add(id);
-            counts.set(id, before);
-          } else {
-            counts.set(id, server);
-            if (on) track('ajie-like', id);
-          }
-          paint();
+      const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      /** One month back (-1) or on (+1), sliding in from that side. */
+      const step = (by: number) => {
+        const to = Math.min(monthEls.length - 1, Math.max(0, month + by));
+        if (to === month) return;
+        month = to;
+        paintMonth();
+        if (reduceMotion) return;
+        const el = monthEls[month];
+        el.classList.remove('slide-next', 'slide-prev');
+        void el.offsetWidth; // restart the animation
+        el.classList.add(by > 0 ? 'slide-next' : 'slide-prev');
+      };
+      root.querySelectorAll<HTMLButtonElement>('[data-cal-step]').forEach((b) => b.addEventListener('click', () => step(Number(b.dataset.calStep))));
+      // Phones: swipe the month sideways (left for the next month, right for the one before).
+      if (cal) {
+        let x0 = 0, y0 = 0, tracking = false;
+        cal.addEventListener(
+          'touchstart',
+          (e) => {
+            tracking = e.touches.length === 1;
+            x0 = e.touches[0].clientX;
+            y0 = e.touches[0].clientY;
+          },
+          { passive: true },
+        );
+        cal.addEventListener(
+          'touchmove',
+          (e) => {
+            // Mostly vertical: the reader is scrolling the page, not switching months.
+            if (tracking && Math.abs(e.touches[0].clientY - y0) > Math.abs(e.touches[0].clientX - x0) * 1.2 && Math.abs(e.touches[0].clientY - y0) > 10) tracking = false;
+          },
+          { passive: true },
+        );
+        cal.addEventListener('touchend', (e) => {
+          if (!tracking) return;
+          tracking = false;
+          const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+          if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+        });
+        cal.addEventListener('touchcancel', () => (tracking = false));
+      }
+      paintMonth();
+      // After a language swap the month names are new: repaint the label.
+      document.addEventListener('langswap', paintMonth, { signal });
+
+      // ---- Grid / calendar view (remembered in this browser).
+      const viewBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-view-btn]'));
+      const paintView = () => {
+        viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.viewBtn === root.dataset.view)));
+        if (root.dataset.view) track('ajie-view', root.dataset.view);
+      };
+      paintView();
+      viewBtns.forEach((b) =>
+        b.addEventListener('click', () => {
+          if (b.dataset.viewBtn !== root.dataset.view) pet?.react('view');
+          root.dataset.view = b.dataset.viewBtn;
+          try {
+            localStorage.setItem('ajie:view:v1', root.dataset.view!);
+          } catch {}
+          paintView();
         }),
       );
-      document.addEventListener('langswap', paint);
-    }
+      document.addEventListener('langswap', paintView, { signal });
 
-    for (const d of dialogs) {
-      d.addEventListener('click', (ev) => {
-        const target = ev.target as Element;
-        if (ev.target === d || target.closest('[data-close]')) return d.close();
-        const step = target.closest<HTMLElement>('[data-step]');
-        if (step?.dataset.to) open(Number(step.dataset.to));
+      // ---- Illustrations / photos: what each post opens on (remembered in this browser).
+      const artBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-ai-set]'));
+      const paintAiPreference = () => artBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.aiSet === (root.dataset.aiIllustrations === 'hide' ? 'hide' : 'show'))));
+      paintAiPreference();
+      artBtns.forEach((b) =>
+        b.addEventListener('click', () => {
+          const next = b.dataset.aiSet === 'hide' ? 'hide' : 'show';
+          if (root.dataset.aiIllustrations === next) return;
+          root.dataset.aiIllustrations = next;
+          try {
+            localStorage.setItem('ajie:ai-illustrations:v1', next);
+          } catch {}
+          paintAiPreference();
+          document.dispatchEvent(new Event('ajie-ai-change'));
+        }),
+      );
+      document.addEventListener('langswap', paintAiPreference, { signal });
+
+      const dialogs = Array.from(root.querySelectorAll<HTMLDialogElement>('dialog[data-post]'));
+      // The last photo of a long post (four slides or more).
+      root.addEventListener('pmedia:end', (e) => {
+        const d = (e.target as Element).closest<HTMLElement>('dialog[data-post]');
+        if (d && ((e as CustomEvent<{ count: number }>).detail?.count ?? 0) >= 4) {
+          track('ajie-album-end', d.dataset.slug ?? '');
+          pet?.react('album-end');
+        }
       });
-      d.addEventListener('keydown', (ev) => {
-        if (ev.key === 'ArrowRight' && !(ev.target as Element).closest('.pmedia__track')) d.querySelector<HTMLElement>('[data-step="1"]:not([hidden])')?.click();
-        if (ev.key === 'ArrowLeft' && !(ev.target as Element).closest('.pmedia__track')) d.querySelector<HTMLElement>('[data-step="-1"]:not([hidden])')?.click();
-      });
-      d.addEventListener('close', () => {
-        d.querySelectorAll('video').forEach((v) => v.pause());
-        pet?.react('close');
-        if (!dialogs.some((x) => x.open)) opener?.focus({ preventScroll: true });
-      });
+      const tiles = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-open]'));
+      let opener: HTMLElement | null = null;
+      /**
+       * The order the arrows walk, matching what the reader sees: the grid runs newest first (left
+       * to right, top to bottom), the calendar runs by date (older on the left, newer on the right).
+       */
+      const sequence = () =>
+        root.dataset.view === 'calendar'
+          ? dialogs.map((_, i) => i).sort((a, b) => (dialogs[a].dataset.date ?? '').localeCompare(dialogs[b].dataset.date ?? '') || b - a)
+          : root.dataset.view === 'timeline'
+            ? dialogs.map((_, i) => i).sort((a, b) => (dialogs[b].dataset.date ?? '').localeCompare(dialogs[a].dataset.date ?? '') || a - b)
+            : dialogs.map((_, i) => i);
+      const open = (i: number) => {
+        const d = dialogs[i];
+        if (!d) return;
+        dialogs.forEach((x) => x !== d && x.open && x.close());
+        const seq = sequence();
+        const at = seq.indexOf(i);
+        d.querySelectorAll<HTMLElement>('[data-step]').forEach((b) => {
+          const to = seq[at + Number(b.dataset.step)];
+          b.hidden = to === undefined;
+          b.dataset.to = to === undefined ? '' : String(to);
+        });
+        if (!d.open) d.showModal();
+        pet?.react('open', d);
+        track('ajie-post', d.dataset.slug ?? String(i));
+      };
+      tiles.forEach((t) =>
+        t.addEventListener('click', () => {
+          opener = t;
+          open(Number(t.dataset.open));
+        }),
+      );
+      // ---- Likes: optimistic heart, server count when it answers.
+      if (statsEnabled) {
+        startSync();
+        const counts = new Map<string, number>();
+        const liked = likedPosts();
+        const paint = () => {
+          root.querySelectorAll<HTMLElement>('[data-tile-likes]').forEach((el) => {
+            const n = counts.get(el.dataset.tileLikes!) ?? 0;
+            el.querySelector('b')!.textContent = String(n);
+            el.hidden = n === 0;
+          });
+          root.querySelectorAll<HTMLButtonElement>('[data-like]').forEach((b) => {
+            const id = b.dataset.like!;
+            const on = liked.has(id);
+            b.hidden = !canLike() && !counts.has(id);
+            b.disabled = !canLike();
+            b.setAttribute('aria-pressed', String(on));
+            b.setAttribute('aria-label', (on ? b.dataset.labelOn : b.dataset.labelOff) ?? '');
+            b.querySelector<HTMLElement>('[data-like-count]')!.textContent = String(counts.get(id) ?? 0);
+          });
+        };
+        paint();
+        getLikes().then((c) => {
+          if (c) for (const [k, v] of Object.entries(c)) counts.set(k, v);
+          paint();
+        });
+        root.querySelectorAll<HTMLButtonElement>('[data-like]').forEach((b) =>
+          b.addEventListener('click', async () => {
+            const id = b.dataset.like!;
+            const on = !liked.has(id);
+            const before = counts.get(id) ?? 0;
+            // Optimistic: flip straight away, then settle on the server's number.
+            if (on) liked.add(id);
+            else liked.delete(id);
+            counts.set(id, Math.max(0, before + (on ? 1 : -1)));
+            b.classList.toggle('is-popping', on);
+            pet?.react(on ? 'like' : 'unlike');
+            paint();
+            const server = await setLike(id, on);
+            if (server === null) {
+              if (on) liked.delete(id);
+              else liked.add(id);
+              counts.set(id, before);
+            } else {
+              counts.set(id, server);
+              if (on) track('ajie-like', id);
+            }
+            paint();
+          }),
+        );
+        document.addEventListener('langswap', paint, { signal });
+      }
+
+      for (const d of dialogs) {
+        d.addEventListener('click', (ev) => {
+          const target = ev.target as Element;
+          if (ev.target === d || target.closest('[data-close]')) return d.close();
+          const step = target.closest<HTMLElement>('[data-step]');
+          if (step?.dataset.to) open(Number(step.dataset.to));
+        });
+        d.addEventListener('keydown', (ev) => {
+          if (ev.key === 'ArrowRight' && !(ev.target as Element).closest('.pmedia__track')) d.querySelector<HTMLElement>('[data-step="1"]:not([hidden])')?.click();
+          if (ev.key === 'ArrowLeft' && !(ev.target as Element).closest('.pmedia__track')) d.querySelector<HTMLElement>('[data-step="-1"]:not([hidden])')?.click();
+        });
+        d.addEventListener('close', () => {
+          d.querySelectorAll('video').forEach((v) => v.pause());
+          pet?.react('close');
+          if (!dialogs.some((x) => x.open)) opener?.focus({ preventScroll: true });
+        });
+      }
     }
-  }
+  });
 </script>
 
 <style>

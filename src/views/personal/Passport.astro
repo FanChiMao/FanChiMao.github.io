@@ -137,221 +137,226 @@ const rateText = JSON.stringify({
 <script>
   import { ACHIEVEMENTS, enabled, markSeen, progressOf, reset, unlocked, type AchievementId } from '@/lib/passport';
   import { getRank, getStats, rateOf, statsEnabled, type StatsResult } from '@/lib/passport-stats';
+  import { onPage, onLeave } from '@/lib/page';
 
-  const found = document.querySelector<HTMLElement>('[data-passport]');
-  if (found) {
-    const root = found;
-    const stamps = Array.from(root.querySelectorAll<HTMLElement>('.stamp'));
-    const progressText = root.querySelector<HTMLElement>('[data-progress-text]')!;
-    const resetBtn = root.querySelector<HTMLButtonElement>('[data-reset]')!;
-    const resetLabel = resetBtn.querySelector<HTMLElement>('[data-reset-label]')!;
-    const dlg = root.querySelector<HTMLDialogElement>('[data-stamp-dialog]')!;
-    const $ = <T extends HTMLElement = HTMLElement>(sel: string) => dlg.querySelector<T>(sel)!;
-    const dateFmt = () => new Intl.DateTimeFormat(document.documentElement.lang, { year: 'numeric', month: 'long', day: 'numeric' });
-    let openId: AchievementId | null = null;
+  // Per page: the client-side router (lib/router.ts) swaps pages in without a reload.
+  onPage((signal) => {
+    const found = document.querySelector<HTMLElement>('[data-passport]');
+    if (found) {
+      const root = found;
+      const stamps = Array.from(root.querySelectorAll<HTMLElement>('.stamp'));
+      const progressText = root.querySelector<HTMLElement>('[data-progress-text]')!;
+      const resetBtn = root.querySelector<HTMLButtonElement>('[data-reset]')!;
+      const resetLabel = resetBtn.querySelector<HTMLElement>('[data-reset-label]')!;
+      const dlg = root.querySelector<HTMLDialogElement>('[data-stamp-dialog]')!;
+      const $ = <T extends HTMLElement = HTMLElement>(sel: string) => dlg.querySelector<T>(sel)!;
+      const dateFmt = () => new Intl.DateTimeFormat(document.documentElement.lang, { year: 'numeric', month: 'long', day: 'numeric' });
+      let openId: AchievementId | null = null;
 
-    // ---- Group stats ("about 12.3% of explorers have this"): read once, re-rendered on language swap.
-    let statsResult: StatsResult | null = null;
-    const rateLine = (id: AchievementId) => {
-      const tx = JSON.parse(root.dataset.rateText ?? '{}') as Record<string, string>;
-      if (!statsResult) return tx.loading ?? '';
-      const r = rateOf(statsResult.stats, id);
-      if (r.kind !== 'about') return tx[r.kind] ?? '';
-      const pct = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 }).format(r.pct!);
-      return (tx.about ?? '').replace('{pct}', pct);
-    };
-    const renderRates = () => {
-      if (!statsEnabled) return;
-      for (const el of stamps) {
-        const line = el.querySelector<HTMLElement>('[data-rate]');
-        if (line) line.textContent = rateLine(el.dataset.id as AchievementId);
-      }
-      const time = root.querySelector<HTMLElement>('[data-stats-time]');
-      if (time) {
+      // ---- Group stats ("about 12.3% of explorers have this"): read once, re-rendered on language swap.
+      let statsResult: StatsResult | null = null;
+      const rateLine = (id: AchievementId) => {
         const tx = JSON.parse(root.dataset.rateText ?? '{}') as Record<string, string>;
-        const at = statsResult?.stats ? Date.parse(statsResult.stats.asOf) : NaN;
-        const fmt = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' });
-        time.textContent = Number.isNaN(at) ? '' : (statsResult!.stale ? tx.lastUpdated : tx.updated).replace('{t}', fmt.format(at));
-      }
-      if (openId && dlg.open) $('[data-dlg-rate]').textContent = rateLine(openId);
-    };
-    if (statsEnabled) {
-      renderRates();
-      getStats().then((r) => {
-        statsResult = r;
-        renderRates();
-      });
-      document.addEventListener('langswap', renderRates);
-    }
-
-    const render = () => {
-      const got = unlocked();
-      const n = Object.keys(got).length;
-      const fmt = dateFmt();
-      for (const el of stamps) {
-        const id = el.dataset.id as AchievementId;
-        const at = got[id];
-        el.dataset.state = at ? 'unlocked' : 'locked';
-        el.querySelector<HTMLElement>('.stamp__date')!.textContent = at ? `${root.dataset.unlockedOn} ${fmt.format(at)}` : '';
-        // Being on this page counts as having seen the stamp: no toast for it later.
-        if (at) markSeen(id);
-      }
-      root.style.setProperty('--done', String(n / ACHIEVEMENTS.length));
-      // "n of total" in the current locale's wording (data-progress is swapped with the language).
-      progressText.textContent = (root.dataset.progress ?? '').replace('{n}', String(n));
-      resetBtn.hidden = n === 0;
-      if (openId && dlg.open) fill(openId);
-    };
-
-    /** Copy the stamp's own (localized) text into the dialog, plus live progress. */
-    function fill(id: AchievementId) {
-      const el = stamps.find((s) => s.dataset.id === id)!;
-      const on = el.dataset.state === 'unlocked';
-      const at = unlocked()[id];
-      const text = (sel: string) => el.querySelector<HTMLElement>(sel)?.textContent?.trim() ?? '';
-      dlg.dataset.state = on ? 'unlocked' : 'locked';
-      dlg.dataset.id = id;
-      $('[data-dlg-seal]').replaceChildren(el.querySelector('.stamp__seal')!.cloneNode(true));
-      $('[data-dlg-status]').textContent = (on ? dlg.dataset.collected : dlg.dataset.locked) ?? '';
-      $('[data-dlg-name]').textContent = on ? text('.stamp__real') : text('.stamp__mask');
-      $('[data-dlg-desc]').textContent = on ? text('.stamp__desc') : '';
-      $('[data-dlg-desc]').hidden = !on;
-      $('[data-dlg-hint]').textContent = text('.stamp__hint');
-      $('[data-dlg-scope]').textContent = el.dataset.scope ?? '';
-      const prog = progressOf(id);
-      $('[data-dlg-prog]').hidden = !prog || prog.need <= 1;
-      if (prog) {
-        const have = on ? prog.need : prog.have;
-        $('[data-dlg-count]').textContent = `${have} / ${prog.need}`;
-        $('[data-dlg-prog]').style.setProperty('--p', String(have / prog.need));
-      }
-      $('[data-dlg-date]').textContent = at ? `${root.dataset.unlockedOn} ${dateFmt().format(at)}` : '';
-      const dlgRate = dlg.querySelector<HTMLElement>('[data-dlg-rate]');
-      if (dlgRate) dlgRate.textContent = rateLine(id);
-      paintRank(id, on);
-    }
-
-    // ---- "You are No. 7 in the world": on the 52Hz badge's card, once it is collected and synced.
-    let rank: number | null = null;
-    let asking = false;
-    function paintRank(id: AchievementId, on: boolean) {
-      // Days from the first badge to the last one (at least one).
-      const took = dlg.querySelector<HTMLElement>('[data-dlg-took]')!;
-      const got = unlocked();
-      const done = got['lonely-whale'];
-      const final = id === 'lonely-whale' && on && !!done;
-      took.hidden = !final;
-      if (final) {
-        const first = Math.min(...Object.values(got).filter((t): t is number => typeof t === 'number'));
-        const days = Math.max(1, Math.ceil((done - first) / 86_400_000));
-        took.textContent = days === 1 ? (dlg.dataset.tookOne ?? '') : (dlg.dataset.tookLine ?? '').replace('{n}', String(days));
-      }
-      const el = dlg.querySelector<HTMLElement>('[data-dlg-rank]');
-      if (!el) return;
-      const show = id === 'lonely-whale' && on && rank !== null;
-      el.hidden = !show;
-      el.textContent = show ? (dlg.dataset.rankLine ?? '').replace('{n}', String(rank)) : '';
-      if (id === 'lonely-whale' && on && rank === null && !asking) {
-        asking = true;
-        // The badge is synced a moment after it unlocks: try again a little later if needed.
-        const ask = (tries: number) =>
-          getRank().then((r) => {
-            if (r) {
-              rank = r;
-              if (dlg.open && openId === 'lonely-whale') paintRank('lonely-whale', true);
-            } else if (tries > 1) setTimeout(() => ask(tries - 1), 5000);
-            else asking = false;
-          });
-        ask(3);
-      }
-    }
-
-    // ---- Card flip: the stamp turns edge-on in place, then the dialog turns out of it and
-    // grows to the centre of the screen. Closing plays the same in reverse.
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const P = 'perspective(1000px)';
-    let from: HTMLElement | null = null;
-    let busy = false;
-
-    /** Transform that puts the open dialog exactly over the card, turned edge-on. */
-    const overCard = (card: HTMLElement) => {
-      const r = card.getBoundingClientRect();
-      const d = dlg.getBoundingClientRect();
-      const dx = r.left + r.width / 2 - (d.left + d.width / 2);
-      const dy = r.top + r.height / 2 - (d.top + d.height / 2);
-      return `translate(${dx}px, ${dy}px) scale(${r.width / d.width}, ${r.height / d.height}) ${P} rotateY(-90deg)`;
-    };
-
-    async function openStamp(el: HTMLElement) {
-      if (busy || dlg.open) return;
-      const card = el.querySelector<HTMLElement>('.stamp__btn')!;
-      openId = el.dataset.id as AchievementId;
-      fill(openId);
-      if (reduce) return dlg.showModal();
-      busy = true;
-      from = card;
-      await card.animate([{ transform: `${P} rotateY(0deg)` }, { transform: `${P} rotateY(90deg)` }], { duration: 200, easing: 'cubic-bezier(0.55, 0, 1, 0.45)', fill: 'forwards' }).finished;
-      dlg.showModal();
-      await dlg.animate([{ transform: overCard(card) }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }).finished;
-      busy = false;
-    }
-
-    async function closeStamp() {
-      if (busy || !dlg.open) return;
-      const card = from;
-      if (reduce || !card) return dlg.close();
-      busy = true;
-      await dlg.animate([{ transform: 'none' }, { transform: overCard(card) }], { duration: 300, easing: 'cubic-bezier(0.55, 0, 1, 0.45)', fill: 'forwards' }).finished;
-      dlg.close();
-      dlg.getAnimations().forEach((a) => a.cancel());
-      card.getAnimations().forEach((a) => a.cancel());
-      await card.animate([{ transform: `${P} rotateY(90deg)` }, { transform: `${P} rotateY(0deg)` }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }).finished;
-      card.focus({ preventScroll: true });
-      from = null;
-      busy = false;
-    }
-
-    for (const el of stamps) el.querySelector('.stamp__btn')!.addEventListener('click', () => openStamp(el));
-    dlg.addEventListener('click', (ev) => {
-      // Backdrop click or the close button.
-      if (ev.target === dlg || (ev.target as Element).closest('[data-close]')) closeStamp();
-    });
-    // Escape: animate instead of the instant native close.
-    dlg.addEventListener('cancel', (ev) => {
-      ev.preventDefault();
-      closeStamp();
-    });
-    dlg.addEventListener('close', () => (openId = null));
-
-    if (!enabled()) {
-      root.querySelector<HTMLElement>('[data-unavailable]')!.hidden = false;
-      resetBtn.hidden = true;
-    } else {
-      render();
-      addEventListener('passport:change', render);
-      // In-place language switch: labels changed, re-render dates, progress and an open dialog.
-      document.addEventListener('langswap', render);
-
-      // Two-step reset instead of a confirm() dialog.
-      let armed = 0;
-      const disarm = () => {
-        clearTimeout(armed);
-        armed = 0;
-        resetLabel.textContent = resetBtn.dataset.label ?? '';
-        resetBtn.classList.remove('is-armed');
+        if (!statsResult) return tx.loading ?? '';
+        const r = rateOf(statsResult.stats, id);
+        if (r.kind !== 'about') return tx[r.kind] ?? '';
+        const pct = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 }).format(r.pct!);
+        return (tx.about ?? '').replace('{pct}', pct);
       };
-      resetBtn.addEventListener('click', () => {
-        if (!armed) {
-          resetLabel.textContent = resetBtn.dataset.confirm ?? '';
-          resetBtn.classList.add('is-armed');
-          armed = window.setTimeout(disarm, 4000);
-          return;
+      const renderRates = () => {
+        if (!statsEnabled) return;
+        for (const el of stamps) {
+          const line = el.querySelector<HTMLElement>('[data-rate]');
+          if (line) line.textContent = rateLine(el.dataset.id as AchievementId);
         }
-        disarm();
-        reset();
+        const time = root.querySelector<HTMLElement>('[data-stats-time]');
+        if (time) {
+          const tx = JSON.parse(root.dataset.rateText ?? '{}') as Record<string, string>;
+          const at = statsResult?.stats ? Date.parse(statsResult.stats.asOf) : NaN;
+          const fmt = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' });
+          time.textContent = Number.isNaN(at) ? '' : (statsResult!.stale ? tx.lastUpdated : tx.updated).replace('{t}', fmt.format(at));
+        }
+        if (openId && dlg.open) $('[data-dlg-rate]').textContent = rateLine(openId);
+      };
+      if (statsEnabled) {
+        renderRates();
+        getStats().then((r) => {
+          statsResult = r;
+          renderRates();
+        });
+        document.addEventListener('langswap', renderRates, { signal });
+      }
+
+      const render = () => {
+        const got = unlocked();
+        const n = Object.keys(got).length;
+        const fmt = dateFmt();
+        for (const el of stamps) {
+          const id = el.dataset.id as AchievementId;
+          const at = got[id];
+          el.dataset.state = at ? 'unlocked' : 'locked';
+          el.querySelector<HTMLElement>('.stamp__date')!.textContent = at ? `${root.dataset.unlockedOn} ${fmt.format(at)}` : '';
+          // Being on this page counts as having seen the stamp: no toast for it later.
+          if (at) markSeen(id);
+        }
+        root.style.setProperty('--done', String(n / ACHIEVEMENTS.length));
+        // "n of total" in the current locale's wording (data-progress is swapped with the language).
+        progressText.textContent = (root.dataset.progress ?? '').replace('{n}', String(n));
+        resetBtn.hidden = n === 0;
+        if (openId && dlg.open) fill(openId);
+      };
+
+      /** Copy the stamp's own (localized) text into the dialog, plus live progress. */
+      function fill(id: AchievementId) {
+        const el = stamps.find((s) => s.dataset.id === id)!;
+        const on = el.dataset.state === 'unlocked';
+        const at = unlocked()[id];
+        const text = (sel: string) => el.querySelector<HTMLElement>(sel)?.textContent?.trim() ?? '';
+        dlg.dataset.state = on ? 'unlocked' : 'locked';
+        dlg.dataset.id = id;
+        $('[data-dlg-seal]').replaceChildren(el.querySelector('.stamp__seal')!.cloneNode(true));
+        $('[data-dlg-status]').textContent = (on ? dlg.dataset.collected : dlg.dataset.locked) ?? '';
+        $('[data-dlg-name]').textContent = on ? text('.stamp__real') : text('.stamp__mask');
+        $('[data-dlg-desc]').textContent = on ? text('.stamp__desc') : '';
+        $('[data-dlg-desc]').hidden = !on;
+        $('[data-dlg-hint]').textContent = text('.stamp__hint');
+        $('[data-dlg-scope]').textContent = el.dataset.scope ?? '';
+        const prog = progressOf(id);
+        $('[data-dlg-prog]').hidden = !prog || prog.need <= 1;
+        if (prog) {
+          const have = on ? prog.need : prog.have;
+          $('[data-dlg-count]').textContent = `${have} / ${prog.need}`;
+          $('[data-dlg-prog]').style.setProperty('--p', String(have / prog.need));
+        }
+        $('[data-dlg-date]').textContent = at ? `${root.dataset.unlockedOn} ${dateFmt().format(at)}` : '';
+        const dlgRate = dlg.querySelector<HTMLElement>('[data-dlg-rate]');
+        if (dlgRate) dlgRate.textContent = rateLine(id);
+        paintRank(id, on);
+      }
+
+      // ---- "You are No. 7 in the world": on the 52Hz badge's card, once it is collected and synced.
+      let rank: number | null = null;
+      let asking = false;
+      function paintRank(id: AchievementId, on: boolean) {
+        // Days from the first badge to the last one (at least one).
+        const took = dlg.querySelector<HTMLElement>('[data-dlg-took]')!;
+        const got = unlocked();
+        const done = got['lonely-whale'];
+        const final = id === 'lonely-whale' && on && !!done;
+        took.hidden = !final;
+        if (final) {
+          const first = Math.min(...Object.values(got).filter((t): t is number => typeof t === 'number'));
+          const days = Math.max(1, Math.ceil((done - first) / 86_400_000));
+          took.textContent = days === 1 ? (dlg.dataset.tookOne ?? '') : (dlg.dataset.tookLine ?? '').replace('{n}', String(days));
+        }
+        const el = dlg.querySelector<HTMLElement>('[data-dlg-rank]');
+        if (!el) return;
+        const show = id === 'lonely-whale' && on && rank !== null;
+        el.hidden = !show;
+        el.textContent = show ? (dlg.dataset.rankLine ?? '').replace('{n}', String(rank)) : '';
+        if (id === 'lonely-whale' && on && rank === null && !asking) {
+          asking = true;
+          // The badge is synced a moment after it unlocks: try again a little later if needed.
+          const ask = (tries: number) =>
+            getRank().then((r) => {
+              if (r) {
+                rank = r;
+                if (dlg.open && openId === 'lonely-whale') paintRank('lonely-whale', true);
+              } else if (tries > 1) setTimeout(() => ask(tries - 1), 5000);
+              else asking = false;
+            });
+          ask(3);
+        }
+      }
+
+      // ---- Card flip: the stamp turns edge-on in place, then the dialog turns out of it and
+      // grows to the centre of the screen. Closing plays the same in reverse.
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const P = 'perspective(1000px)';
+      let from: HTMLElement | null = null;
+      let busy = false;
+
+      /** Transform that puts the open dialog exactly over the card, turned edge-on. */
+      const overCard = (card: HTMLElement) => {
+        const r = card.getBoundingClientRect();
+        const d = dlg.getBoundingClientRect();
+        const dx = r.left + r.width / 2 - (d.left + d.width / 2);
+        const dy = r.top + r.height / 2 - (d.top + d.height / 2);
+        return `translate(${dx}px, ${dy}px) scale(${r.width / d.width}, ${r.height / d.height}) ${P} rotateY(-90deg)`;
+      };
+
+      async function openStamp(el: HTMLElement) {
+        if (busy || dlg.open) return;
+        const card = el.querySelector<HTMLElement>('.stamp__btn')!;
+        openId = el.dataset.id as AchievementId;
+        fill(openId);
+        if (reduce) return dlg.showModal();
+        busy = true;
+        from = card;
+        await card.animate([{ transform: `${P} rotateY(0deg)` }, { transform: `${P} rotateY(90deg)` }], { duration: 200, easing: 'cubic-bezier(0.55, 0, 1, 0.45)', fill: 'forwards' }).finished;
+        dlg.showModal();
+        await dlg.animate([{ transform: overCard(card) }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }).finished;
+        busy = false;
+      }
+
+      async function closeStamp() {
+        if (busy || !dlg.open) return;
+        const card = from;
+        if (reduce || !card) return dlg.close();
+        busy = true;
+        await dlg.animate([{ transform: 'none' }, { transform: overCard(card) }], { duration: 300, easing: 'cubic-bezier(0.55, 0, 1, 0.45)', fill: 'forwards' }).finished;
+        dlg.close();
+        dlg.getAnimations().forEach((a) => a.cancel());
+        card.getAnimations().forEach((a) => a.cancel());
+        await card.animate([{ transform: `${P} rotateY(90deg)` }, { transform: `${P} rotateY(0deg)` }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }).finished;
+        card.focus({ preventScroll: true });
+        from = null;
+        busy = false;
+      }
+
+      for (const el of stamps) el.querySelector('.stamp__btn')!.addEventListener('click', () => openStamp(el));
+      dlg.addEventListener('click', (ev) => {
+        // Backdrop click or the close button.
+        if (ev.target === dlg || (ev.target as Element).closest('[data-close]')) closeStamp();
       });
+      // Escape: animate instead of the instant native close.
+      dlg.addEventListener('cancel', (ev) => {
+        ev.preventDefault();
+        closeStamp();
+      });
+      dlg.addEventListener('close', () => (openId = null));
+
+      if (!enabled()) {
+        root.querySelector<HTMLElement>('[data-unavailable]')!.hidden = false;
+        resetBtn.hidden = true;
+      } else {
+        render();
+        addEventListener('passport:change', render, { signal });
+        // In-place language switch: labels changed, re-render dates, progress and an open dialog.
+        document.addEventListener('langswap', render, { signal });
+
+        // Two-step reset instead of a confirm() dialog.
+        let armed = 0;
+        const disarm = () => {
+          clearTimeout(armed);
+          armed = 0;
+          resetLabel.textContent = resetBtn.dataset.label ?? '';
+          resetBtn.classList.remove('is-armed');
+        };
+        resetBtn.addEventListener('click', () => {
+          if (!armed) {
+            resetLabel.textContent = resetBtn.dataset.confirm ?? '';
+            resetBtn.classList.add('is-armed');
+            armed = window.setTimeout(disarm, 4000);
+            return;
+          }
+          disarm();
+          reset();
+        });
+        onLeave(signal, () => clearTimeout(armed));
+      }
     }
-  }
+  });
 </script>
 
 <style>

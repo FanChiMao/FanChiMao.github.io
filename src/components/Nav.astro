@@ -105,56 +105,72 @@ if (world === 'personal') {
 </header>
 
 <script>
-  const nav = document.querySelector<HTMLElement>('[data-nav]')!;
-  const toggle = nav.querySelector<HTMLButtonElement>('[data-nav-toggle]')!;
-  const langMenu = nav.querySelector<HTMLDetailsElement>('[data-lang-menu]')!;
+  import { onPage, onLeave } from '@/lib/page';
 
-  // Elevated style once the page scrolls.
-  const onScroll = () => nav.classList.toggle('is-scrolled', scrollY > 24);
-  onScroll();
-  addEventListener('scroll', onScroll, { passive: true });
+  onPage((signal) => {
+    const nav = document.querySelector<HTMLElement>('[data-nav]');
+    if (!nav) return;
+    const toggle = nav.querySelector<HTMLButtonElement>('[data-nav-toggle]')!;
+    const langMenu = nav.querySelector<HTMLDetailsElement>('[data-lang-menu]')!;
 
-  // Mobile menu
-  const setOpen = (open: boolean) => {
-    nav.classList.toggle('is-open', open);
-    toggle.setAttribute('aria-expanded', String(open));
-    toggle.setAttribute('aria-label', (open ? toggle.dataset.labelClose : toggle.dataset.labelOpen) ?? '');
-    document.documentElement.classList.toggle('nav-locked', open);
-  };
-  toggle.addEventListener('click', () => setOpen(!nav.classList.contains('is-open')));
-  nav.querySelectorAll('[data-nav-panel] a').forEach((a) => a.addEventListener('click', () => setOpen(false)));
-  addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    setOpen(false);
-    langMenu.open = false;
-  });
-  matchMedia('(min-width: 960px)').addEventListener('change', () => setOpen(false));
+    // Elevated style once the page scrolls.
+    const onScroll = () => nav.classList.toggle('is-scrolled', scrollY > 24);
+    onScroll();
+    addEventListener('scroll', onScroll, { passive: true, signal });
 
-  // Close language menu on outside click.
-  document.addEventListener('click', (e) => {
-    if (langMenu.open && !langMenu.contains(e.target as Node)) langMenu.open = false;
-  });
-
-  // Scroll-spy on the home page.
-  if (nav.hasAttribute('data-home')) {
-    const links = new Map<string, HTMLElement>();
-    nav.querySelectorAll<HTMLElement>('[data-spy]').forEach((a) => links.set(a.dataset.spy!, a));
-    const visible = new Map<string, number>();
-    const spy = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) visible.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0);
-        let best = '';
-        let max = 0;
-        for (const [id, r] of visible) if (r > max) [best, max] = [id, r];
-        links.forEach((a, id) => a.classList.toggle('is-active', id === best));
+    // Mobile menu
+    const setOpen = (open: boolean) => {
+      nav.classList.toggle('is-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', (open ? toggle.dataset.labelClose : toggle.dataset.labelOpen) ?? '');
+      document.documentElement.classList.toggle('nav-locked', open);
+    };
+    toggle.addEventListener('click', () => setOpen(!nav.classList.contains('is-open')));
+    nav.querySelectorAll('[data-nav-panel] a').forEach((a) => a.addEventListener('click', () => setOpen(false)));
+    addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape') return;
+        setOpen(false);
+        langMenu.open = false;
       },
-      { rootMargin: '-35% 0px -55% 0px', threshold: [0, 0.25, 0.5, 1] },
+      { signal },
     );
-    links.forEach((_, id) => {
-      const s = document.getElementById(id);
-      if (s) spy.observe(s);
-    });
-  }
+    matchMedia('(min-width: 960px)').addEventListener('change', () => setOpen(false), { signal });
+    // A page left with the menu open must not leave the next one scroll-locked.
+    onLeave(signal, () => document.documentElement.classList.remove('nav-locked'));
+
+    // Close language menu on outside click.
+    document.addEventListener(
+      'click',
+      (e) => {
+        if (langMenu.open && !langMenu.contains(e.target as Node)) langMenu.open = false;
+      },
+      { signal },
+    );
+
+    // Scroll-spy on the home page.
+    if (nav.hasAttribute('data-home')) {
+      const links = new Map<string, HTMLElement>();
+      nav.querySelectorAll<HTMLElement>('[data-spy]').forEach((a) => links.set(a.dataset.spy!, a));
+      const visible = new Map<string, number>();
+      const spy = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) visible.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0);
+          let best = '';
+          let max = 0;
+          for (const [id, r] of visible) if (r > max) [best, max] = [id, r];
+          links.forEach((a, id) => a.classList.toggle('is-active', id === best));
+        },
+        { rootMargin: '-35% 0px -55% 0px', threshold: [0, 0.25, 0.5, 1] },
+      );
+      links.forEach((_, id) => {
+        const s = document.getElementById(id);
+        if (s) spy.observe(s);
+      });
+      onLeave(signal, () => spy.disconnect());
+    }
+  });
 </script>
 
 <style>

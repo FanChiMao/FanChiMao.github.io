@@ -58,27 +58,31 @@ const used = [...albumCategories].sort((x, y) => Number(y === 'drone') - Number(
 </PersonalLayout>
 
 <script>
+  import { onPage } from '@/lib/page';
+
   // Category filter. Without JS the buttons stay hidden and every album shows.
   // The choice lives in the URL hash (e.g. #astro) so it can be linked.
-  const bar = document.querySelector<HTMLElement>('[data-filters]');
-  const cards = [...document.querySelectorAll<HTMLElement>('[data-albums] [data-categories], [data-aerial-wrap]')];
-  if (bar) {
-    bar.hidden = false;
-    const buttons = [...bar.querySelectorAll<HTMLButtonElement>('[data-filter]')];
-    const apply = (cat: string) => {
-      if (!buttons.some((b) => b.dataset.filter === cat)) cat = 'all';
-      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === cat)));
-      cards.forEach((c) => (c.hidden = cat !== 'all' && !c.dataset.categories!.split(' ').includes(cat)));
-    };
-    bar.addEventListener('click', (ev) => {
-      const b = (ev.target as Element).closest<HTMLButtonElement>('[data-filter]');
-      if (!b) return;
-      const cat = b.dataset.filter!;
-      history.replaceState(history.state, '', cat === 'all' ? location.pathname : `#${cat}`);
-      apply(cat);
-    });
-    apply(location.hash.slice(1) || 'all');
-  }
+  onPage(() => {
+    const bar = document.querySelector<HTMLElement>('[data-filters]');
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-albums] [data-categories], [data-aerial-wrap]')];
+    if (bar) {
+      bar.hidden = false;
+      const buttons = [...bar.querySelectorAll<HTMLButtonElement>('[data-filter]')];
+      const apply = (cat: string) => {
+        if (!buttons.some((b) => b.dataset.filter === cat)) cat = 'all';
+        buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === cat)));
+        cards.forEach((c) => (c.hidden = cat !== 'all' && !c.dataset.categories!.split(' ').includes(cat)));
+      };
+      bar.addEventListener('click', (ev) => {
+        const b = (ev.target as Element).closest<HTMLButtonElement>('[data-filter]');
+        if (!b) return;
+        const cat = b.dataset.filter!;
+        history.replaceState(history.state, '', cat === 'all' ? location.pathname : `#${cat}`);
+        apply(cat);
+      });
+      apply(location.hash.slice(1) || 'all');
+    }
+  });
 </script>
 
 <style>

@@ -12,7 +12,8 @@
 const IDLE_MS = 900;
 const MIN_THUMB = 36;
 
-export function setupScrollbar(track: HTMLElement) {
+/** `signal`: aborting it removes the window listeners (the track itself goes with its page). */
+export function setupScrollbar(track: HTMLElement, signal?: AbortSignal) {
   const thumb = track.firstElementChild as HTMLElement;
   const doc = document.documentElement;
   let idle = 0;
@@ -53,17 +54,26 @@ export function setupScrollbar(track: HTMLElement) {
         requestAnimationFrame(place);
       }
     },
-    { passive: true },
+    { passive: true, signal },
   );
   // Page height changes (images, "Load more", fonts): re-measure.
-  new ResizeObserver(() => {
-    measure();
-    place();
-  }).observe(document.body);
-  addEventListener('resize', () => {
+  const ro = new ResizeObserver(() => {
     measure();
     place();
   });
+  ro.observe(document.body);
+  signal?.addEventListener('abort', () => {
+    ro.disconnect();
+    clearTimeout(idle);
+  });
+  addEventListener(
+    'resize',
+    () => {
+      measure();
+      place();
+    },
+    { signal },
+  );
 
   track.addEventListener('pointerleave', () => {
     if (!dragging) show();

@@ -101,150 +101,157 @@ const items = await Promise.all(
 </div>
 
 <script>
+  import { onPage, onLeave } from '@/lib/page';
+
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Looping clips play only while visible (and never with reduced motion).
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        const v = e.target as HTMLVideoElement;
-        if (e.isIntersecting && !reduce) v.play().catch(() => {});
-        else v.pause();
-      }
-    },
-    { threshold: 0.6 },
-  );
-
-  document.querySelectorAll<HTMLElement>('[data-pmedia]:not([data-ready])').forEach((root) => {
-    root.dataset.ready = '';
-    const track = root.querySelector<HTMLElement>('.pmedia__track')!;
-    const allSlides = Array.from(track.children) as HTMLElement[];
-    const allDots = Array.from(root.querySelectorAll<HTMLButtonElement>('.pmedia__dots button'));
-    const controls = Array.from(root.querySelectorAll<HTMLElement>('[data-pmedia-control]'));
-    const slides = () => allSlides.filter((s) => !s.hidden);
-    const dots = () => allDots.filter((d) => !d.hidden);
-
-    root.querySelectorAll<HTMLVideoElement>('video[data-autoplay]').forEach((v) => {
-      if (reduce) v.controls = true;
-      else io.observe(v);
-    });
-    // Some browsers (Safari) drop the poster as soon as play() is called and show black until the
-    // first frame is decoded. A poster <img> stays on top until a frame is really on screen, and a
-    // spinner shows (after a short delay, see CSS) only while the clip is waiting for data.
-    root.querySelectorAll<HTMLVideoElement>('.pmedia__slide video').forEach((v) => {
-      const slide = v.parentElement!;
-      const set = (state: 'loading' | 'playing' | 'paused') => (slide.dataset.state = state);
-      let framed = false; // a frame has been on screen at least once
-      const shown = () => {
-        framed = true;
-        set('playing');
-      };
-      v.addEventListener('play', () => v.readyState < 3 && set('loading'));
-      v.addEventListener('waiting', () => set('loading'));
-      v.addEventListener('playing', () => {
-        if (framed) set('playing');
-        else if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(shown);
-      });
-      // Fallback (and for browsers without requestVideoFrameCallback): time moving means frames are showing.
-      v.addEventListener('timeupdate', () => !v.paused && v.currentTime > 0 && slide.dataset.state !== 'playing' && shown());
-      v.addEventListener('pause', () => slide.dataset.state === 'loading' && set('paused'));
-      v.addEventListener('error', () => set('paused'));
-    });
-    root.querySelectorAll<HTMLButtonElement>('[data-sound]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const v = b.parentElement!.querySelector('video')!;
-        v.muted = !v.muted;
-        b.setAttribute('aria-pressed', String(!v.muted));
-        if (!v.muted) v.play().catch(() => {});
-      }),
-    );
-
-    const current = () => Math.min(Math.max(0, slides().length - 1), Math.round(track.scrollLeft / track.clientWidth));
-    /**
-     * Like Instagram: at most DOT_WINDOW dots show, sliding with the current photo; the ones at an
-     * edge with more photos beyond it get smaller. Long posts no longer wrap into rows of dots.
-     */
-    const DOT_WINDOW = 7;
-    const dotsBox = root.querySelector<HTMLElement>('.pmedia__dots');
-    const windowDots = (list: HTMLButtonElement[], i: number) => {
-      if (!dotsBox) return;
-      const n = list.length;
-      const from = n <= DOT_WINDOW ? 0 : Math.min(Math.max(0, i - Math.floor(DOT_WINDOW / 2)), n - DOT_WINDOW);
-      const to = Math.min(n, from + DOT_WINDOW) - 1;
-      dotsBox.style.setProperty('--shown', String(Math.min(n, DOT_WINDOW)));
-      dotsBox.style.setProperty('--from', String(from));
-      list.forEach((d, k) => {
-        const fromEdge = Math.min(from > 0 ? k - from : Infinity, to < n - 1 ? to - k : Infinity);
-        d.classList.toggle('is-xs', fromEdge === 0);
-        d.classList.toggle('is-sm', fromEdge === 1);
-        d.tabIndex = k < from || k > to ? -1 : 0;
-      });
-    };
-    let lastAt = -1;
-    const paint = () => {
-      const shownSlides = slides();
-      const shownDots = dots();
-      const i = current();
-      // Reached the last slide: the page may care (e.g. the "Photo Finish" badge on Ajie's posts).
-      if (i !== lastAt) {
-        lastAt = i;
-        if (shownSlides.length > 1 && i === shownSlides.length - 1) root.dispatchEvent(new CustomEvent('pmedia:end', { bubbles: true, detail: { count: shownSlides.length } }));
-      }
-      allDots.forEach((d) => {
-        d.classList.remove('is-on');
-        d.removeAttribute('aria-current');
-      });
-      const active = shownDots[i];
-      active?.classList.add('is-on');
-      active?.setAttribute('aria-current', 'true');
-      windowDots(shownDots, i);
-      allSlides.forEach((s) => s !== shownSlides[i] && s.querySelector('video')?.pause());
-      // Warm up the clip on this slide and the next one, only once this media is really on screen
-      // (a collapsed Journey card or a closed post dialog keeps it laid out but clipped away).
-      if (!onScreen) return;
-      for (const s of [shownSlides[i], shownSlides[i + 1]]) {
-        const v = s?.querySelector<HTMLVideoElement>('video[data-autoplay]');
-        if (v && v.preload === 'none') v.preload = 'auto';
-      }
-    };
-    // On screen (or about to be): IntersectionObserver counts clipping by ancestors, unlike
-    // offsetParent, so media inside closed <details> or hidden views does not download.
-    let onScreen = false;
-    new IntersectionObserver(
-      ([e]) => {
-        onScreen = e.isIntersecting;
-        if (onScreen) paint();
+  onPage((signal) => {
+    // Looping clips play only while visible (and never with reduced motion).
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const v = e.target as HTMLVideoElement;
+          if (e.isIntersecting && !reduce) v.play().catch(() => {});
+          else v.pause();
+        }
       },
-      { rootMargin: '200px 0px' },
-    ).observe(root);
-    // Wraps around: past the last photo comes the first, and the other way round.
-    const go = (i: number) => {
-      const n = slides().length;
-      if (n < 1) return;
-      const to = ((i % n) + n) % n;
-      const jump = Math.abs(to - current()) > 1;
-      track.scrollTo({ left: to * track.clientWidth, behavior: reduce || jump ? 'auto' : 'smooth' });
-    };
-    root.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((b) => b.addEventListener('click', () => go(current() + Number(b.dataset.dir))));
-    allDots.forEach((d) => d.addEventListener('click', () => go(dots().indexOf(d))));
-    track.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight') go(current() + 1);
-      if (e.key === 'ArrowLeft') go(current() - 1);
-    });
-    track.addEventListener(
-      'scroll',
-      paint,
-      { passive: true },
+      { threshold: 0.6 },
     );
-    const syncAiCover = () => {
-      const hide = root.closest('[data-ai-illustrations="hide"]') !== null;
-      root.querySelectorAll<HTMLElement>('[data-ai-cover]').forEach((el) => (el.hidden = hide));
-      track.scrollLeft = 0;
-      controls.forEach((el) => (el.hidden = slides().length < 2));
-      paint();
-    };
-    syncAiCover();
-    document.addEventListener('ajie-ai-change', syncAiCover);
+    onLeave(signal, () => io.disconnect());
+
+    document.querySelectorAll<HTMLElement>('[data-pmedia]:not([data-ready])').forEach((root) => {
+      root.dataset.ready = '';
+      const track = root.querySelector<HTMLElement>('.pmedia__track')!;
+      const allSlides = Array.from(track.children) as HTMLElement[];
+      const allDots = Array.from(root.querySelectorAll<HTMLButtonElement>('.pmedia__dots button'));
+      const controls = Array.from(root.querySelectorAll<HTMLElement>('[data-pmedia-control]'));
+      const slides = () => allSlides.filter((s) => !s.hidden);
+      const dots = () => allDots.filter((d) => !d.hidden);
+
+      root.querySelectorAll<HTMLVideoElement>('video[data-autoplay]').forEach((v) => {
+        if (reduce) v.controls = true;
+        else io.observe(v);
+      });
+      // Some browsers (Safari) drop the poster as soon as play() is called and show black until the
+      // first frame is decoded. A poster <img> stays on top until a frame is really on screen, and a
+      // spinner shows (after a short delay, see CSS) only while the clip is waiting for data.
+      root.querySelectorAll<HTMLVideoElement>('.pmedia__slide video').forEach((v) => {
+        const slide = v.parentElement!;
+        const set = (state: 'loading' | 'playing' | 'paused') => (slide.dataset.state = state);
+        let framed = false; // a frame has been on screen at least once
+        const shown = () => {
+          framed = true;
+          set('playing');
+        };
+        v.addEventListener('play', () => v.readyState < 3 && set('loading'));
+        v.addEventListener('waiting', () => set('loading'));
+        v.addEventListener('playing', () => {
+          if (framed) set('playing');
+          else if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(shown);
+        });
+        // Fallback (and for browsers without requestVideoFrameCallback): time moving means frames are showing.
+        v.addEventListener('timeupdate', () => !v.paused && v.currentTime > 0 && slide.dataset.state !== 'playing' && shown());
+        v.addEventListener('pause', () => slide.dataset.state === 'loading' && set('paused'));
+        v.addEventListener('error', () => set('paused'));
+      });
+      root.querySelectorAll<HTMLButtonElement>('[data-sound]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const v = b.parentElement!.querySelector('video')!;
+          v.muted = !v.muted;
+          b.setAttribute('aria-pressed', String(!v.muted));
+          if (!v.muted) v.play().catch(() => {});
+        }),
+      );
+
+      const current = () => Math.min(Math.max(0, slides().length - 1), Math.round(track.scrollLeft / track.clientWidth));
+      /**
+       * Like Instagram: at most DOT_WINDOW dots show, sliding with the current photo; the ones at an
+       * edge with more photos beyond it get smaller. Long posts no longer wrap into rows of dots.
+       */
+      const DOT_WINDOW = 7;
+      const dotsBox = root.querySelector<HTMLElement>('.pmedia__dots');
+      const windowDots = (list: HTMLButtonElement[], i: number) => {
+        if (!dotsBox) return;
+        const n = list.length;
+        const from = n <= DOT_WINDOW ? 0 : Math.min(Math.max(0, i - Math.floor(DOT_WINDOW / 2)), n - DOT_WINDOW);
+        const to = Math.min(n, from + DOT_WINDOW) - 1;
+        dotsBox.style.setProperty('--shown', String(Math.min(n, DOT_WINDOW)));
+        dotsBox.style.setProperty('--from', String(from));
+        list.forEach((d, k) => {
+          const fromEdge = Math.min(from > 0 ? k - from : Infinity, to < n - 1 ? to - k : Infinity);
+          d.classList.toggle('is-xs', fromEdge === 0);
+          d.classList.toggle('is-sm', fromEdge === 1);
+          d.tabIndex = k < from || k > to ? -1 : 0;
+        });
+      };
+      let lastAt = -1;
+      const paint = () => {
+        const shownSlides = slides();
+        const shownDots = dots();
+        const i = current();
+        // Reached the last slide: the page may care (e.g. the "Photo Finish" badge on Ajie's posts).
+        if (i !== lastAt) {
+          lastAt = i;
+          if (shownSlides.length > 1 && i === shownSlides.length - 1) root.dispatchEvent(new CustomEvent('pmedia:end', { bubbles: true, detail: { count: shownSlides.length } }));
+        }
+        allDots.forEach((d) => {
+          d.classList.remove('is-on');
+          d.removeAttribute('aria-current');
+        });
+        const active = shownDots[i];
+        active?.classList.add('is-on');
+        active?.setAttribute('aria-current', 'true');
+        windowDots(shownDots, i);
+        allSlides.forEach((s) => s !== shownSlides[i] && s.querySelector('video')?.pause());
+        // Warm up the clip on this slide and the next one, only once this media is really on screen
+        // (a collapsed Journey card or a closed post dialog keeps it laid out but clipped away).
+        if (!onScreen) return;
+        for (const s of [shownSlides[i], shownSlides[i + 1]]) {
+          const v = s?.querySelector<HTMLVideoElement>('video[data-autoplay]');
+          if (v && v.preload === 'none') v.preload = 'auto';
+        }
+      };
+      // On screen (or about to be): IntersectionObserver counts clipping by ancestors, unlike
+      // offsetParent, so media inside closed <details> or hidden views does not download.
+      let onScreen = false;
+      const seen = new IntersectionObserver(
+        ([e]) => {
+          onScreen = e.isIntersecting;
+          if (onScreen) paint();
+        },
+        { rootMargin: '200px 0px' },
+      );
+      seen.observe(root);
+      onLeave(signal, () => seen.disconnect());
+      // Wraps around: past the last photo comes the first, and the other way round.
+      const go = (i: number) => {
+        const n = slides().length;
+        if (n < 1) return;
+        const to = ((i % n) + n) % n;
+        const jump = Math.abs(to - current()) > 1;
+        track.scrollTo({ left: to * track.clientWidth, behavior: reduce || jump ? 'auto' : 'smooth' });
+      };
+      root.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((b) => b.addEventListener('click', () => go(current() + Number(b.dataset.dir))));
+      allDots.forEach((d) => d.addEventListener('click', () => go(dots().indexOf(d))));
+      track.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') go(current() + 1);
+        if (e.key === 'ArrowLeft') go(current() - 1);
+      });
+      track.addEventListener(
+        'scroll',
+        paint,
+        { passive: true },
+      );
+      const syncAiCover = () => {
+        const hide = root.closest('[data-ai-illustrations="hide"]') !== null;
+        root.querySelectorAll<HTMLElement>('[data-ai-cover]').forEach((el) => (el.hidden = hide));
+        track.scrollLeft = 0;
+        controls.forEach((el) => (el.hidden = slides().length < 2));
+        paint();
+      };
+      syncAiCover();
+      document.addEventListener('ajie-ai-change', syncAiCover, { signal });
+    });
   });
 </script>
 

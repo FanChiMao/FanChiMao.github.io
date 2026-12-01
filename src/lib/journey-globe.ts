@@ -52,16 +52,23 @@ export type GlobeView = {
   onUserMove(cb: () => void): void;
   pause(): void;
   resume(): void;
+  /** Stop for good and free the WebGL context (when the page is left). */
+  destroy(): void;
 };
 
-/** WebGL is needed; some locked-down browsers turn it off. */
+/** WebGL is needed; some locked-down browsers turn it off. Probed once, and the probe's context is released. */
+let webgl: boolean | undefined;
 export function canDrawGlobe(): boolean {
+  if (webgl !== undefined) return webgl;
   try {
     const c = document.createElement('canvas');
-    return Boolean(c.getContext('webgl2') ?? c.getContext('webgl'));
+    const gl = c.getContext('webgl2') ?? c.getContext('webgl');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    webgl = Boolean(gl);
   } catch {
-    return false;
+    webgl = false;
   }
+  return webgl;
 }
 
 const RADIUS = 100; // the globe's radius in scene units (globe.gl's convention, kept by MiniGlobe)
@@ -441,10 +448,12 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
 
   const size = () => g.width(stage.clientWidth).height(stage.clientHeight);
   size();
-  new ResizeObserver(size).observe(stage);
+  const sizeObs = new ResizeObserver(size);
+  sizeObs.observe(stage);
 
   // Follow the site theme.
-  new MutationObserver(repaint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  const themeObs = new MutationObserver(repaint);
+  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   let pins: Pin[] = [];
   let solo: string | null = null;
@@ -569,6 +578,12 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
       if (looping) return;
       looping = true;
       requestAnimationFrame(loop);
+    },
+    destroy: () => {
+      looping = false;
+      sizeObs.disconnect();
+      themeObs.disconnect();
+      g.destroy();
     },
   };
 }

@@ -3,9 +3,14 @@
  * Background music for the personal world: a small pill in the bottom right corner
  * that opens into a card with the track, a seek bar and the required credit.
  *
- * Never autoplays. The site is multi-page, so each navigation reloads the player;
- * its position and play state are kept in sessionStorage and picked up on the next
- * page. If the browser blocks resuming there, it resumes on the visitor's next tap or key.
+ * Never autoplays. Personal pages navigate client-side (lib/router.ts) and this element is
+ * persisted across them, so the song plays on without a gap. A full page load (a reload, or
+ * coming back from the professional site) still picks up where it left off: position and play
+ * state are kept in sessionStorage, and if the browser blocks resuming, it resumes on the
+ * visitor's next tap or key.
+ *
+ * Icons are inline (`is:inline`): a sprite icon is a <use> pointing at a <symbol> elsewhere on
+ * the page, and the page that defined it is gone once this element has moved on to the next one.
  *
  * It sits inside <main> (see PersonalLayout) so the in-place language switch updates its
  * labels. Labels that scripts would change are avoided: state lives in aria-pressed,
@@ -23,13 +28,13 @@ const { lang } = Astro.props;
 const m = personalUi[lang].music;
 ---
 
-<aside class="bgm" data-bgm data-state="paused" aria-label={m.label}>
+<aside class="bgm" data-bgm data-state="paused" aria-label={m.label} transition:persist="bgm">
   <audio data-bgm-audio src={bgm.src} preload="none" loop data-volume={bgm.volume}></audio>
 
   <div class="bgm__panel" id="bgm-panel" data-bgm-panel hidden>
     <div class="bgm__head">
       <span class="bgm__cover" aria-hidden="true">
-        <Icon name="lucide:music-2" />
+        <Icon is:inline name="lucide:music-2" />
         {bgm.cover && <img src={bgm.cover} alt="" width="56" height="56" loading="lazy" decoding="async" data-bgm-cover />}
       </span>
       <div class="bgm__meta">
@@ -37,19 +42,19 @@ const m = personalUi[lang].music;
         <span class="bgm__artist">{bgm.artist}</span>
       </div>
       <button class="bgm__icon-btn" type="button" data-bgm-loop aria-pressed="true" aria-label={m.loop} title={m.loop}>
-        <Icon name="lucide:repeat" />
+        <Icon is:inline name="lucide:repeat" />
       </button>
     </div>
     <input class="bgm__seek" type="range" min="0" max="1000" step="1" value="0" data-bgm-seek aria-label={m.seek} />
     <div class="bgm__time" data-swap-skip aria-hidden="true"><span data-bgm-cur>0:00</span><span data-bgm-dur>--:--</span></div>
     <p class="bgm__credit">© {bgm.artist} · {m.permission}</p>
-    <a class="bgm__link" href={bgm.youtube} target="_blank" rel="noopener noreferrer">{m.original} <Icon name="lucide:arrow-up-right" /></a>
+    <a class="bgm__link" href={bgm.youtube} target="_blank" rel="noopener noreferrer">{m.original} <Icon is:inline name="lucide:arrow-up-right" /></a>
   </div>
 
   <div class="bgm__bar">
     <button class="bgm__play" type="button" data-bgm-play aria-pressed="false" aria-label={m.play} title={m.play}>
-      <Icon name="lucide:play" class="bgm__i-play" />
-      <Icon name="lucide:pause" class="bgm__i-pause" />
+      <Icon is:inline name="lucide:play" class="bgm__i-play" />
+      <Icon is:inline name="lucide:pause" class="bgm__i-pause" />
     </button>
     <button class="bgm__toggle" type="button" data-bgm-expand aria-expanded="false" aria-controls="bgm-panel" aria-label={m.expand} title={m.expand}>
       <svg class="bgm__wave" viewBox="0 0 44 18" aria-hidden="true" data-swap-skip>
@@ -58,7 +63,7 @@ const m = personalUi[lang].music;
         <path class="bgm__line" d="M0 9H44"></path>
       </svg>
       <span class="bgm__name">{bgm.title}</span>
-      <Icon name="lucide:chevron-up" class="bgm__chev" />
+      <Icon is:inline name="lucide:chevron-up" class="bgm__chev" />
     </button>
   </div>
 </aside>
@@ -259,6 +264,26 @@ const m = personalUi[lang].music;
     });
     addEventListener('pagehide', save);
 
+    // Persisted across pages: take the next page's labels (its language may differ). Same
+    // markup on every page, so text and labels are copied node for node.
+    document.addEventListener('astro:before-swap', (e) => {
+      const next = e.newDocument.querySelector('[data-bgm]');
+      if (!next) return;
+      const copy = (a: Node, b: Node) => {
+        if (a.nodeType === Node.TEXT_NODE) {
+          if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue;
+          return;
+        }
+        if (!(a instanceof Element) || !(b instanceof Element) || a.hasAttribute('data-swap-skip')) return;
+        for (const name of ['aria-label', 'title', 'href']) {
+          const v = b.getAttribute(name);
+          if (v !== null && a.getAttribute(name) !== v) a.setAttribute(name, v);
+        }
+        if (a.childNodes.length === b.childNodes.length) a.childNodes.forEach((c, i) => copy(c, b.childNodes[i]));
+      };
+      copy(root, next);
+    });
+
     // Step aside when a video on the page plays with sound (e.g. the gallery cinema).
     const yield_ = (e: Event) => {
       const v = e.target as HTMLMediaElement;
@@ -308,6 +333,8 @@ const m = personalUi[lang].music;
 
 <style>
   .bgm {
+    /* Its own layer in page transitions: it stays put while the page changes under it. */
+    view-transition-name: bgm;
     --bg-ink: #e6f1fb;
     --bg-dim: rgb(230 241 251 / 0.62);
     --bg-accent: #7fd8e6;
@@ -448,37 +475,6 @@ const m = personalUi[lang].music;
     opacity: 0.2;
   }
 
-  /* Sonar: rings leave the play button while the song is out in the water. */
-  .bgm__play {
-    position: relative;
-  }
-  .bgm__play::before,
-  .bgm__play::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border: 1px solid var(--bg-accent);
-    border-radius: 50%;
-    opacity: 0;
-    pointer-events: none;
-  }
-  .bgm[data-state='playing'] .bgm__play::before,
-  .bgm[data-state='playing'] .bgm__play::after {
-    animation: bgm-sonar 3.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
-  }
-  .bgm[data-state='playing'] .bgm__play::after {
-    animation-delay: 1.6s;
-  }
-  @keyframes bgm-sonar {
-    from {
-      opacity: 0.55;
-      scale: 1;
-    }
-    to {
-      opacity: 0;
-      scale: 2.1;
-    }
-  }
 
   /* ---- Expanded card */
   .bgm__panel {
@@ -641,10 +637,6 @@ const m = personalUi[lang].music;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .bgm[data-state='playing'] .bgm__play::before,
-    .bgm[data-state='playing'] .bgm__play::after {
-      animation: none;
-    }
     .bgm[data-state='waiting'] .bgm__play,
     .bgm__panel {
       animation: none;

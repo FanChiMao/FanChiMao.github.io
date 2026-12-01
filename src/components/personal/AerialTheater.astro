@@ -154,6 +154,8 @@ const data = JSON.stringify(items.map(({ srcset: _s, ...rest }) => rest)).replac
 }
 
 <script>
+  import { onPage } from '@/lib/page';
+
   type Film = {
     id: string;
     n: string;
@@ -175,112 +177,115 @@ const data = JSON.stringify(items.map(({ srcset: _s, ...rest }) => rest)).replac
   };
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  document.querySelectorAll<HTMLElement>('[data-aerial]').forEach((root) => {
-    const films: Film[] = JSON.parse(root.querySelector('[data-films]')!.textContent!);
-    const dialog = root.querySelector<HTMLDialogElement>('[data-cinema]')!;
-    const $ = (k: string) => dialog.querySelector<HTMLElement>(`[data-c="${k}"]`)!;
-    const screen = $('screen');
-    let at = 0;
+  // Per page: the client-side router (lib/router.ts) swaps pages in without a reload.
+  onPage(() => {
+    document.querySelectorAll<HTMLElement>('[data-aerial]').forEach((root) => {
+      const films: Film[] = JSON.parse(root.querySelector('[data-films]')!.textContent!);
+      const dialog = root.querySelector<HTMLDialogElement>('[data-cinema]')!;
+      const $ = (k: string) => dialog.querySelector<HTMLElement>(`[data-c="${k}"]`)!;
+      const screen = $('screen');
+      let at = 0;
 
-    // ---- Sound: one switch for every film, remembered per browser; off until turned on.
-    const SOUND_KEY = 'aerial:sound';
-    const YT_ORIGIN = 'https://www.youtube-nocookie.com';
-    let soundOn = false;
-    try {
-      soundOn = localStorage.getItem(SOUND_KEY) === 'on';
-    } catch {}
-    const soundBtn = dialog.querySelector<HTMLButtonElement>('[data-sound]')!;
-    const setSound = (on: boolean) => {
-      soundOn = on;
-      soundBtn.setAttribute('aria-pressed', String(on));
+      // ---- Sound: one switch for every film, remembered per browser; off until turned on.
+      const SOUND_KEY = 'aerial:sound';
+      const YT_ORIGIN = 'https://www.youtube-nocookie.com';
+      let soundOn = false;
       try {
-        localStorage.setItem(SOUND_KEY, on ? 'on' : 'off');
+        soundOn = localStorage.getItem(SOUND_KEY) === 'on';
       } catch {}
-    };
-    soundBtn.setAttribute('aria-pressed', String(soundOn));
-    // Applies the switch to the film on screen: a clip directly, YouTube through its player API.
-    const applySound = () => {
-      const el = screen.firstElementChild;
-      if (el instanceof HTMLVideoElement) el.muted = !soundOn;
-      else if (el instanceof HTMLIFrameElement) el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: soundOn ? 'unMute' : 'mute', args: [] }), YT_ORIGIN);
-    };
-    soundBtn.addEventListener('click', () => {
-      setSound(!soundOn);
-      applySound();
-    });
-
-    // ---- Hover previews on the wall (R2 clips with a `preview`).
-    if (!reduce)
-      root.querySelectorAll<HTMLAnchorElement>('[data-preview]').forEach((tile) => {
-        let v: HTMLVideoElement | null = null;
-        tile.addEventListener('pointerenter', () => {
-          v ??= Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: tile.dataset.preview!, className: 'film__preview' });
-          if (!v.isConnected) tile.insertBefore(v, tile.querySelector('.film__shade'));
-          v.play().catch(() => {});
-        });
-        tile.addEventListener('pointerleave', () => v?.pause());
+      const soundBtn = dialog.querySelector<HTMLButtonElement>('[data-sound]')!;
+      const setSound = (on: boolean) => {
+        soundOn = on;
+        soundBtn.setAttribute('aria-pressed', String(on));
+        try {
+          localStorage.setItem(SOUND_KEY, on ? 'on' : 'off');
+        } catch {}
+      };
+      soundBtn.setAttribute('aria-pressed', String(soundOn));
+      // Applies the switch to the film on screen: a clip directly, YouTube through its player API.
+      const applySound = () => {
+        const el = screen.firstElementChild;
+        if (el instanceof HTMLVideoElement) el.muted = !soundOn;
+        else if (el instanceof HTMLIFrameElement) el.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: soundOn ? 'unMute' : 'mute', args: [] }), YT_ORIGIN);
+      };
+      soundBtn.addEventListener('click', () => {
+        setSound(!soundOn);
+        applySound();
       });
 
-    // ---- The cinema.
-    const show = (i: number) => {
-      at = (i + films.length) % films.length;
-      const f = films[at];
-      screen.replaceChildren();
-      $('body').dataset.aspect = f.aspect;
-      $('frame').style.setProperty('--r', String(f.r));
-      $('flt').textContent = `FLT ${f.n} / ${String(films.length).padStart(2, '0')}`;
-      $('title').textContent = f.title;
-      $('meta').textContent = [f.place, f.date, f.drone, f.alt && `▲ ${f.alt}`, f.specs, f.coords].filter(Boolean).join('  ·  ');
-      $('story').replaceChildren(
-        ...f.story
-          .split(/\n{2,}/)
-          .filter(Boolean)
-          .map((t) => Object.assign(document.createElement('p'), { textContent: t })),
+      // ---- Hover previews on the wall (R2 clips with a `preview`).
+      if (!reduce)
+        root.querySelectorAll<HTMLAnchorElement>('[data-preview]').forEach((tile) => {
+          let v: HTMLVideoElement | null = null;
+          tile.addEventListener('pointerenter', () => {
+            v ??= Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: tile.dataset.preview!, className: 'film__preview' });
+            if (!v.isConnected) tile.insertBefore(v, tile.querySelector('.film__shade'));
+            v.play().catch(() => {});
+          });
+          tile.addEventListener('pointerleave', () => v?.pause());
+        });
+
+      // ---- The cinema.
+      const show = (i: number) => {
+        at = (i + films.length) % films.length;
+        const f = films[at];
+        screen.replaceChildren();
+        $('body').dataset.aspect = f.aspect;
+        $('frame').style.setProperty('--r', String(f.r));
+        $('flt').textContent = `FLT ${f.n} / ${String(films.length).padStart(2, '0')}`;
+        $('title').textContent = f.title;
+        $('meta').textContent = [f.place, f.date, f.drone, f.alt && `▲ ${f.alt}`, f.specs, f.coords].filter(Boolean).join('  ·  ');
+        $('story').replaceChildren(
+          ...f.story
+            .split(/\n{2,}/)
+            .filter(Boolean)
+            .map((t) => Object.assign(document.createElement('p'), { textContent: t })),
+        );
+
+        if (f.kind === 'youtube') {
+          const iframe = document.createElement('iframe');
+          iframe.src = `${YT_ORIGIN}/embed/${encodeURIComponent(f.src)}?autoplay=1&mute=${soundOn ? 0 : 1}&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+          iframe.title = f.title;
+          iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+          iframe.allowFullscreen = true;
+          screen.append(iframe);
+        } else {
+          const v = Object.assign(document.createElement('video'), { src: f.src, controls: true, autoplay: true, muted: !soundOn, playsInline: true, poster: f.img });
+          v.setAttribute('aria-label', f.title);
+          // The player's own volume button changes the switch too.
+          v.addEventListener('volumechange', () => v.muted !== !soundOn && setSound(!v.muted));
+          screen.append(v);
+        }
+      };
+      const open = (i: number) => {
+        show(i);
+        if (!dialog.open) dialog.showModal();
+      };
+
+      root.querySelectorAll<HTMLAnchorElement>('[data-film]').forEach((tile) =>
+        tile.addEventListener('click', (ev) => {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+          ev.preventDefault();
+          open(Number(tile.dataset.film));
+        }),
       );
-
-      if (f.kind === 'youtube') {
-        const iframe = document.createElement('iframe');
-        iframe.src = `${YT_ORIGIN}/embed/${encodeURIComponent(f.src)}?autoplay=1&mute=${soundOn ? 0 : 1}&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
-        iframe.title = f.title;
-        iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-        iframe.allowFullscreen = true;
-        screen.append(iframe);
-      } else {
-        const v = Object.assign(document.createElement('video'), { src: f.src, controls: true, autoplay: true, muted: !soundOn, playsInline: true, poster: f.img });
-        v.setAttribute('aria-label', f.title);
-        // The player's own volume button changes the switch too.
-        v.addEventListener('volumechange', () => v.muted !== !soundOn && setSound(!v.muted));
-        screen.append(v);
-      }
-    };
-    const open = (i: number) => {
-      show(i);
-      if (!dialog.open) dialog.showModal();
-    };
-
-    root.querySelectorAll<HTMLAnchorElement>('[data-film]').forEach((tile) =>
-      tile.addEventListener('click', (ev) => {
-        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
-        ev.preventDefault();
-        open(Number(tile.dataset.film));
-      }),
-    );
-    dialog.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) => b.addEventListener('click', () => show(at + Number(b.dataset.step))));
-    dialog.querySelector('[data-close]')!.addEventListener('click', () => dialog.close());
-    // A click on the dark backdrop (not on the film or its text) closes.
-    dialog.addEventListener('click', (ev) => {
-      const t = ev.target as Element;
-      if (t === dialog || t.matches('.cinema__body')) dialog.close();
-    });
-    dialog.addEventListener('keydown', (ev) => {
-      if (films.length < 2) return;
-      if (ev.key === 'ArrowRight') show(at + 1);
-      if (ev.key === 'ArrowLeft') show(at - 1);
-    });
-    // Stop the film and give focus back to its tile.
-    dialog.addEventListener('close', () => {
-      screen.replaceChildren();
-      root.querySelector<HTMLElement>(`[data-film="${at}"]`)?.focus({ preventScroll: true });
+      dialog.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) => b.addEventListener('click', () => show(at + Number(b.dataset.step))));
+      dialog.querySelector('[data-close]')!.addEventListener('click', () => dialog.close());
+      // A click on the dark backdrop (not on the film or its text) closes.
+      dialog.addEventListener('click', (ev) => {
+        const t = ev.target as Element;
+        if (t === dialog || t.matches('.cinema__body')) dialog.close();
+      });
+      dialog.addEventListener('keydown', (ev) => {
+        if (films.length < 2) return;
+        if (ev.key === 'ArrowRight') show(at + 1);
+        if (ev.key === 'ArrowLeft') show(at - 1);
+      });
+      // Stop the film and give focus back to its tile.
+      dialog.addEventListener('close', () => {
+        screen.replaceChildren();
+        root.querySelector<HTMLElement>(`[data-film="${at}"]`)?.focus({ preventScroll: true });
+      });
     });
   });
 </script>

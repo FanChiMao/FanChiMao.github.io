@@ -293,4 +293,22 @@ export class MiniGlobe {
     this.raf = requestAnimationFrame(this.frame);
     return this;
   }
+  /** Stop for good: release the controls, GPU memory and the WebGL context (browsers allow only a few). */
+  destroy() {
+    this.pauseAnimation();
+    this._controls.dispose();
+    this._scene.traverse((o) => {
+      const mesh = o as Mesh;
+      mesh.geometry?.dispose();
+      const mats = mesh.material ? (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) : [];
+      for (const m of mats) {
+        for (const v of Object.values(m)) if (v && typeof v === 'object' && 'isTexture' in v) (v as { dispose(): void }).dispose();
+        m.dispose();
+      }
+    });
+    this._renderer.dispose();
+    this._renderer.forceContextLoss();
+    this._renderer.domElement.remove();
+    this.layer.remove();
+  }
 }

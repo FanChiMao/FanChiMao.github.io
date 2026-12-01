@@ -131,280 +131,299 @@ const figureStars: [number, number, number][] = [
 <script>
   import { createOcean, PALETTES, type OceanPalette } from '@/lib/ocean';
   import { createBreach } from '@/lib/breach';
+  import { onPage, onLeave } from '@/lib/page';
 
-  const canvas = document.querySelector<HTMLCanvasElement>('[data-abyss]');
-  const seaCanvas = document.querySelector<HTMLCanvasElement>('[data-sea]');
-  const hero = canvas?.parentElement;
-  const ctx = canvas?.getContext('2d');
-  if (canvas && hero && ctx) {
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const HORIZON = 0.78;
-    // Light theme is a sunrise, dark theme a moonlit night. `day` (0..1) eases between
-    // them when the theme changes: stars fade, the sea's palette is interpolated.
-    const isDay = () => document.documentElement.dataset.theme === 'light';
-    let day = isDay() ? 1 : 0;
-    const lerp = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t) as [number, number, number];
-    const blend = (t: number): OceanPalette => {
-      const n = PALETTES.night;
-      const d = PALETTES.dawn;
-      return { horizon: lerp(n.horizon, d.horizon, t), zenith: lerp(n.zenith, d.zenith, t), deep: lerp(n.deep, d.deep, t), light: lerp(n.light, d.light, t), glow: lerp(n.glow, d.glow, t), fade: lerp(n.fade, d.fade, t), lightY: n.lightY + (d.lightY - n.lightY) * t, spec: n.spec + (d.spec - n.spec) * t };
-    };
-    let pal = blend(day);
-    // WebGL sea below the horizon; without it, the 2D canvas draws starlight glints instead.
-    let ocean = seaCanvas ? createOcean(seaCanvas, pal) : null;
-    const fx = hero.querySelector<HTMLCanvasElement>('[data-fx]');
-    const breach = fx
-      ? createBreach(fx, {
-          look: () => ({ haze: pal.horizon, light: pal.light, day }),
-          waterline: () => fx.clientHeight * 0.86,
-          x: () => fx.clientWidth * (innerWidth < 900 ? 0.34 : 0.72),
-        })
-      : null;
-    if (!ocean) seaCanvas?.remove();
-    seaCanvas?.addEventListener('ocean:lost', () => {
-      ocean = null;
-      seaCanvas.remove();
-    });
-    type Star = { x: number; y: number; r: number; a: number; ph: number; sp: number };
-    type Glint = { x: number; y: number; len: number; ph: number; sp: number };
-    let w = 0;
-    let h = 0;
-    let stars: Star[] = [];
-    let glints: Glint[] = [];
-    let shoot: { x: number; y: number; vx: number; vy: number; t0: number } | null = null;
-    /** A caught shooting star bursts into a small ring of sparks (52Hz Logbook: Stargazer). */
-    let caught: { x: number; y: number; t0: number } | null = null;
-    let nextShoot = performance.now() + 4000 + Math.random() * 6000;
-
-    const seed = () => {
-      const sky = h * HORIZON;
-      const n = Math.max(60, Math.min(260, Math.round((w * sky) / 5200)));
-      stars = Array.from({ length: n }, () => {
-        const bright = Math.random() < 0.08;
-        return {
-          x: Math.random() * w,
-          // Denser towards the top of the sky.
-          y: Math.pow(Math.random(), 1.5) * sky * 0.97,
-          r: bright ? 1.2 + Math.random() * 0.7 : 0.35 + Math.random() * 0.75,
-          a: 0.35 + Math.random() * 0.6,
-          ph: Math.random() * Math.PI * 2,
-          sp: 0.5 + Math.random() * 1.5,
-        };
+  onPage((signal) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('[data-abyss]');
+    const seaCanvas = document.querySelector<HTMLCanvasElement>('[data-sea]');
+    const hero = canvas?.parentElement;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && hero && ctx) {
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const HORIZON = 0.78;
+      // Light theme is a sunrise, dark theme a moonlit night. `day` (0..1) eases between
+      // them when the theme changes: stars fade, the sea's palette is interpolated.
+      const isDay = () => document.documentElement.dataset.theme === 'light';
+      let day = isDay() ? 1 : 0;
+      const lerp = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t) as [number, number, number];
+      const blend = (t: number): OceanPalette => {
+        const n = PALETTES.night;
+        const d = PALETTES.dawn;
+        return { horizon: lerp(n.horizon, d.horizon, t), zenith: lerp(n.zenith, d.zenith, t), deep: lerp(n.deep, d.deep, t), light: lerp(n.light, d.light, t), glow: lerp(n.glow, d.glow, t), fade: lerp(n.fade, d.fade, t), lightY: n.lightY + (d.lightY - n.lightY) * t, spec: n.spec + (d.spec - n.spec) * t };
+      };
+      let pal = blend(day);
+      // WebGL sea below the horizon; without it, the 2D canvas draws starlight glints instead.
+      let ocean = seaCanvas ? createOcean(seaCanvas, pal) : null;
+      const fx = hero.querySelector<HTMLCanvasElement>('[data-fx]');
+      const breach = fx
+        ? createBreach(fx, {
+            look: () => ({ haze: pal.horizon, light: pal.light, day }),
+            waterline: () => fx.clientHeight * 0.86,
+            x: () => fx.clientWidth * (innerWidth < 900 ? 0.34 : 0.72),
+          })
+        : null;
+      if (!ocean) seaCanvas?.remove();
+      seaCanvas?.addEventListener('ocean:lost', () => {
+        ocean = null;
+        seaCanvas.remove();
       });
-      glints = Array.from({ length: Math.round(w / 28) }, () => ({
-        x: Math.random() * w,
-        y: sky + 6 + Math.pow(Math.random(), 1.3) * (h - sky - 6),
-        len: 6 + Math.random() * 28,
-        ph: Math.random() * Math.PI * 2,
-        sp: 0.6 + Math.random() * 1.2,
-      }));
-    };
+      type Star = { x: number; y: number; r: number; a: number; ph: number; sp: number };
+      type Glint = { x: number; y: number; len: number; ph: number; sp: number };
+      let w = 0;
+      let h = 0;
+      let stars: Star[] = [];
+      let glints: Glint[] = [];
+      let shoot: { x: number; y: number; vx: number; vy: number; t0: number } | null = null;
+      /** A caught shooting star bursts into a small ring of sparks (52Hz Logbook: Stargazer). */
+      let caught: { x: number; y: number; t0: number } | null = null;
+      let nextShoot = performance.now() + 4000 + Math.random() * 6000;
 
-    const draw = (t: number) => {
-      ctx.clearRect(0, 0, w, h);
-      const s = t / 1000;
-      const nightness = 1 - day;
-      if (nightness > 0.001) for (const st of stars) {
-        const a = nightness * (reduce ? st.a : st.a * (0.62 + 0.38 * Math.sin(s * st.sp + st.ph)));
-        ctx.fillStyle = `rgba(222, 236, 255, ${a.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
-        ctx.fill();
-        if (st.r > 1.1) {
-          ctx.fillStyle = `rgba(150, 205, 255, ${(a * 0.12).toFixed(3)})`;
+      const seed = () => {
+        const sky = h * HORIZON;
+        const n = Math.max(60, Math.min(260, Math.round((w * sky) / 5200)));
+        stars = Array.from({ length: n }, () => {
+          const bright = Math.random() < 0.08;
+          return {
+            x: Math.random() * w,
+            // Denser towards the top of the sky.
+            y: Math.pow(Math.random(), 1.5) * sky * 0.97,
+            r: bright ? 1.2 + Math.random() * 0.7 : 0.35 + Math.random() * 0.75,
+            a: 0.35 + Math.random() * 0.6,
+            ph: Math.random() * Math.PI * 2,
+            sp: 0.5 + Math.random() * 1.5,
+          };
+        });
+        glints = Array.from({ length: Math.round(w / 28) }, () => ({
+          x: Math.random() * w,
+          y: sky + 6 + Math.pow(Math.random(), 1.3) * (h - sky - 6),
+          len: 6 + Math.random() * 28,
+          ph: Math.random() * Math.PI * 2,
+          sp: 0.6 + Math.random() * 1.2,
+        }));
+      };
+
+      const draw = (t: number) => {
+        ctx.clearRect(0, 0, w, h);
+        const s = t / 1000;
+        const nightness = 1 - day;
+        if (nightness > 0.001) for (const st of stars) {
+          const a = nightness * (reduce ? st.a : st.a * (0.62 + 0.38 * Math.sin(s * st.sp + st.ph)));
+          ctx.fillStyle = `rgba(222, 236, 255, ${a.toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(st.x, st.y, st.r * 4, 0, Math.PI * 2);
+          ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
           ctx.fill();
-        }
-      }
-      // Starlight on the water: short horizontal glints (fallback when there is no WebGL sea).
-      if (!ocean) for (const g of glints) {
-        const a = reduce ? 0.12 : 0.05 + 0.22 * Math.max(0, Math.sin(s * g.sp + g.ph));
-        ctx.fillStyle = `rgba(170, 215, 255, ${a.toFixed(3)})`;
-        ctx.fillRect(g.x - g.len / 2, g.y, g.len, 1);
-      }
-      if (caught) {
-        const k = (t - caught.t0) / 700;
-        if (k >= 1) caught = null;
-        else {
-          const a = 1 - k;
-          ctx.strokeStyle = `rgba(235, 245, 255, ${(a * 0.9).toFixed(3)})`;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.arc(caught.x, caught.y, 4 + k * 26, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.fillStyle = `rgba(255, 236, 190, ${a.toFixed(3)})`;
-          for (let i = 0; i < 8; i++) {
-            const ang = (i / 8) * Math.PI * 2;
-            const d = 6 + k * 34;
+          if (st.r > 1.1) {
+            ctx.fillStyle = `rgba(150, 205, 255, ${(a * 0.12).toFixed(3)})`;
             ctx.beginPath();
-            ctx.arc(caught.x + Math.cos(ang) * d, caught.y + Math.sin(ang) * d, 1.4 * a + 0.3, 0, Math.PI * 2);
+            ctx.arc(st.x, st.y, st.r * 4, 0, Math.PI * 2);
             ctx.fill();
           }
         }
-      }
-      if (shoot) {
-        const k = (t - shoot.t0) / 900;
-        if (k >= 1) shoot = null;
-        else {
-          const x = shoot.x + shoot.vx * k;
-          const y = shoot.y + shoot.vy * k;
-          const grad = ctx.createLinearGradient(x, y, x - shoot.vx * 0.25, y - shoot.vy * 0.25);
-          const a = Math.sin(k * Math.PI);
-          grad.addColorStop(0, `rgba(235, 245, 255, ${a})`);
-          grad.addColorStop(1, 'rgba(235, 245, 255, 0)');
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(x - shoot.vx * 0.25, y - shoot.vy * 0.25);
-          ctx.stroke();
+        // Starlight on the water: short horizontal glints (fallback when there is no WebGL sea).
+        if (!ocean) for (const g of glints) {
+          const a = reduce ? 0.12 : 0.05 + 0.22 * Math.max(0, Math.sin(s * g.sp + g.ph));
+          ctx.fillStyle = `rgba(170, 215, 255, ${a.toFixed(3)})`;
+          ctx.fillRect(g.x - g.len / 2, g.y, g.len, 1);
         }
-      }
-    };
-
-    // Touching the whale mid-leap (52Hz Logbook).
-    hero.addEventListener('pointerdown', (ev) => {
-      if (!fx || !breach || (ev.target as Element).closest('a, button')) return;
-      const r = fx.getBoundingClientRect();
-      if (breach.hit(ev.clientX - r.left, ev.clientY - r.top)) fx.dispatchEvent(new CustomEvent('whale-touch', { bubbles: true }));
-    });
-    // The little boat (and the cat on board) answers a click with a rock.
-    const boat = hero.querySelector<SVGElement>('.abyss__boat');
-    boat?.addEventListener('click', () => {
-      boat.classList.remove('is-rocking');
-      boat.getBoundingClientRect();
-      boat.classList.add('is-rocking');
-      boat.dispatchEvent(new CustomEvent('boat', { bubbles: true }));
-    });
-
-    // The boat sailing across the rising sun (light theme): it has to be seen approaching
-    // from the left and then reach the sun. Checked twice a second, once per page.
-    const sun = hero.querySelector<HTMLElement>('.abyss__sun');
-    if (boat && sun && !reduce) {
-      let approaching = false;
-      const watch = window.setInterval(() => {
-        if (document.hidden || !onScreen || day < 0.95) return void (approaching = false);
-        const b = boat.getBoundingClientRect();
-        const s = sun.getBoundingClientRect();
-        const x = b.left + b.width / 2;
-        if (x <= s.left) approaching = true;
-        else if (approaching && x < s.right) {
-          clearInterval(watch);
-          boat.dispatchEvent(new CustomEvent('boat-sun', { bubbles: true }));
+        if (caught) {
+          const k = (t - caught.t0) / 700;
+          if (k >= 1) caught = null;
+          else {
+            const a = 1 - k;
+            ctx.strokeStyle = `rgba(235, 245, 255, ${(a * 0.9).toFixed(3)})`;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(caught.x, caught.y, 4 + k * 26, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = `rgba(255, 236, 190, ${a.toFixed(3)})`;
+            for (let i = 0; i < 8; i++) {
+              const ang = (i / 8) * Math.PI * 2;
+              const d = 6 + k * 34;
+              ctx.beginPath();
+              ctx.arc(caught.x + Math.cos(ang) * d, caught.y + Math.sin(ang) * d, 1.4 * a + 0.3, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
         }
-      }, 500);
-    }
-
-    // Click (or tap) a shooting star while it is still visible to catch it.
-    hero.addEventListener('pointerdown', (ev) => {
-      if (!shoot || (ev.target as Element).closest('a, button')) return;
-      const now = performance.now();
-      const k = (now - shoot.t0) / 900;
-      if (k < 0 || k >= 1) return;
-      const r = canvas.getBoundingClientRect();
-      const px = ev.clientX - r.left;
-      const py = ev.clientY - r.top;
-      const hx = shoot.x + shoot.vx * k;
-      const hy = shoot.y + shoot.vy * k;
-      const tx = hx - shoot.vx * 0.25;
-      const ty = hy - shoot.vy * 0.25;
-      // Distance from the pointer to the visible streak (head -> tail segment).
-      const dx = tx - hx;
-      const dy = ty - hy;
-      const u = Math.max(0, Math.min(1, ((px - hx) * dx + (py - hy) * dy) / (dx * dx + dy * dy || 1)));
-      const dist = Math.hypot(px - (hx + u * dx), py - (hy + u * dy));
-      if (dist > (ev.pointerType === 'touch' ? 56 : 40)) return;
-      caught = { x: hx, y: hy, t0: now };
-      shoot = null;
-      canvas.dispatchEvent(new CustomEvent('meteor', { bubbles: true }));
-    });
-
-    const resize = () => {
-      const dpr = Math.min(devicePixelRatio || 1, 1.5);
-      w = hero.clientWidth;
-      h = hero.clientHeight;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      seed();
-      draw(performance.now());
-      ocean?.resize();
-      breach?.resize();
-      if (reduce) ocean?.still();
-    };
-
-    let raf = 0;
-    let last = 0;
-    let onScreen = true;
-    const frame = (t: number) => {
-      raf = requestAnimationFrame(frame);
-      if (t - last < 33) return; // ~30 fps is plenty for twinkling.
-      last = t;
-      if (!shoot && t > nextShoot && day < 0.5) {
-        shoot = { x: w * (0.15 + Math.random() * 0.6), y: h * HORIZON * (0.05 + Math.random() * 0.35), vx: 220 + Math.random() * 160, vy: 90 + Math.random() * 60, t0: t };
-        nextShoot = t + 9000 + Math.random() * 9000;
-      }
-      draw(t);
-    };
-    const run = () => {
-      cancelAnimationFrame(raf);
-      ocean?.stop();
-      breach?.stop();
-      if (reduce || !onScreen || document.hidden) return;
-      raf = requestAnimationFrame(frame);
-      ocean?.start();
-      breach?.start();
-    };
-    // Theme switch: ease the sky and sea over the same 2.4 s as the moon / sun (CSS).
-    // The moon sets to the right (CSS); rising, it should come up from the left, so park it
-    // there (below the horizon) before its transition starts.
-    const moon = hero.querySelector<HTMLElement>('.abyss__moon');
-    const moonFromLeft = () => {
-      if (!moon || reduce) return;
-      moon.style.transition = 'none';
-      moon.style.left = 'calc(var(--light-x) * 100% - 14%)';
-      moon.style.top = '88%';
-      moon.getBoundingClientRect();
-      requestAnimationFrame(() => {
-        moon.style.transition = moon.style.left = moon.style.top = '';
-      });
-    };
-    let tween = 0;
-    new MutationObserver(() => {
-      const from = day;
-      const to = isDay() ? 1 : 0;
-      if (to === 0 && from > 0.5) moonFromLeft();
-      cancelAnimationFrame(tween);
-      if (reduce || from === to) {
-        day = to;
-        pal = blend(day);
-        ocean?.setPalette(pal);
-        draw(performance.now());
-        return;
-      }
-      const t0 = performance.now();
-      const step = (now: number) => {
-        const k = Math.min(1, (now - t0) / 2400);
-        const e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
-        day = from + (to - from) * e;
-        pal = blend(day);
-        ocean?.setPalette(pal);
-        draw(now);
-        if (k < 1) tween = requestAnimationFrame(step);
+        if (shoot) {
+          const k = (t - shoot.t0) / 900;
+          if (k >= 1) shoot = null;
+          else {
+            const x = shoot.x + shoot.vx * k;
+            const y = shoot.y + shoot.vy * k;
+            const grad = ctx.createLinearGradient(x, y, x - shoot.vx * 0.25, y - shoot.vy * 0.25);
+            const a = Math.sin(k * Math.PI);
+            grad.addColorStop(0, `rgba(235, 245, 255, ${a})`);
+            grad.addColorStop(1, 'rgba(235, 245, 255, 0)');
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x - shoot.vx * 0.25, y - shoot.vy * 0.25);
+            ctx.stroke();
+          }
+        }
       };
-      tween = requestAnimationFrame(step);
-    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-    resize();
-    new ResizeObserver(() => resize()).observe(hero);
-    new IntersectionObserver(([e]) => {
-      onScreen = e.isIntersecting;
+      // Touching the whale mid-leap (52Hz Logbook).
+      hero.addEventListener('pointerdown', (ev) => {
+        if (!fx || !breach || (ev.target as Element).closest('a, button')) return;
+        const r = fx.getBoundingClientRect();
+        if (breach.hit(ev.clientX - r.left, ev.clientY - r.top)) fx.dispatchEvent(new CustomEvent('whale-touch', { bubbles: true }));
+      });
+      // The little boat (and the cat on board) answers a click with a rock.
+      const boat = hero.querySelector<SVGElement>('.abyss__boat');
+      boat?.addEventListener('click', () => {
+        boat.classList.remove('is-rocking');
+        boat.getBoundingClientRect();
+        boat.classList.add('is-rocking');
+        boat.dispatchEvent(new CustomEvent('boat', { bubbles: true }));
+      });
+
+      // The boat sailing across the rising sun (light theme): it has to be seen approaching
+      // from the left and then reach the sun. Checked twice a second, once per page.
+      const sun = hero.querySelector<HTMLElement>('.abyss__sun');
+      let watch = 0;
+      if (boat && sun && !reduce) {
+        let approaching = false;
+        watch = window.setInterval(() => {
+          if (document.hidden || !onScreen || day < 0.95) return void (approaching = false);
+          const b = boat.getBoundingClientRect();
+          const s = sun.getBoundingClientRect();
+          const x = b.left + b.width / 2;
+          if (x <= s.left) approaching = true;
+          else if (approaching && x < s.right) {
+            clearInterval(watch);
+            boat.dispatchEvent(new CustomEvent('boat-sun', { bubbles: true }));
+          }
+        }, 500);
+      }
+
+      // Click (or tap) a shooting star while it is still visible to catch it.
+      hero.addEventListener('pointerdown', (ev) => {
+        if (!shoot || (ev.target as Element).closest('a, button')) return;
+        const now = performance.now();
+        const k = (now - shoot.t0) / 900;
+        if (k < 0 || k >= 1) return;
+        const r = canvas.getBoundingClientRect();
+        const px = ev.clientX - r.left;
+        const py = ev.clientY - r.top;
+        const hx = shoot.x + shoot.vx * k;
+        const hy = shoot.y + shoot.vy * k;
+        const tx = hx - shoot.vx * 0.25;
+        const ty = hy - shoot.vy * 0.25;
+        // Distance from the pointer to the visible streak (head -> tail segment).
+        const dx = tx - hx;
+        const dy = ty - hy;
+        const u = Math.max(0, Math.min(1, ((px - hx) * dx + (py - hy) * dy) / (dx * dx + dy * dy || 1)));
+        const dist = Math.hypot(px - (hx + u * dx), py - (hy + u * dy));
+        if (dist > (ev.pointerType === 'touch' ? 56 : 40)) return;
+        caught = { x: hx, y: hy, t0: now };
+        shoot = null;
+        canvas.dispatchEvent(new CustomEvent('meteor', { bubbles: true }));
+      });
+
+      const resize = () => {
+        const dpr = Math.min(devicePixelRatio || 1, 1.5);
+        w = hero.clientWidth;
+        h = hero.clientHeight;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        seed();
+        draw(performance.now());
+        ocean?.resize();
+        breach?.resize();
+        if (reduce) ocean?.still();
+      };
+
+      let raf = 0;
+      let last = 0;
+      let onScreen = true;
+      const frame = (t: number) => {
+        raf = requestAnimationFrame(frame);
+        if (t - last < 33) return; // ~30 fps is plenty for twinkling.
+        last = t;
+        if (!shoot && t > nextShoot && day < 0.5) {
+          shoot = { x: w * (0.15 + Math.random() * 0.6), y: h * HORIZON * (0.05 + Math.random() * 0.35), vx: 220 + Math.random() * 160, vy: 90 + Math.random() * 60, t0: t };
+          nextShoot = t + 9000 + Math.random() * 9000;
+        }
+        draw(t);
+      };
+      const run = () => {
+        cancelAnimationFrame(raf);
+        ocean?.stop();
+        breach?.stop();
+        if (reduce || !onScreen || document.hidden) return;
+        raf = requestAnimationFrame(frame);
+        ocean?.start();
+        breach?.start();
+      };
+      // Theme switch: ease the sky and sea over the same 2.4 s as the moon / sun (CSS).
+      // The moon sets to the right (CSS); rising, it should come up from the left, so park it
+      // there (below the horizon) before its transition starts.
+      const moon = hero.querySelector<HTMLElement>('.abyss__moon');
+      const moonFromLeft = () => {
+        if (!moon || reduce) return;
+        moon.style.transition = 'none';
+        moon.style.left = 'calc(var(--light-x) * 100% - 14%)';
+        moon.style.top = '88%';
+        moon.getBoundingClientRect();
+        requestAnimationFrame(() => {
+          moon.style.transition = moon.style.left = moon.style.top = '';
+        });
+      };
+      let tween = 0;
+      const themeObs = new MutationObserver(() => {
+        const from = day;
+        const to = isDay() ? 1 : 0;
+        if (to === 0 && from > 0.5) moonFromLeft();
+        cancelAnimationFrame(tween);
+        if (reduce || from === to) {
+          day = to;
+          pal = blend(day);
+          ocean?.setPalette(pal);
+          draw(performance.now());
+          return;
+        }
+        const t0 = performance.now();
+        const step = (now: number) => {
+          const k = Math.min(1, (now - t0) / 2400);
+          const e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+          day = from + (to - from) * e;
+          pal = blend(day);
+          ocean?.setPalette(pal);
+          draw(now);
+          if (k < 1) tween = requestAnimationFrame(step);
+        };
+        tween = requestAnimationFrame(step);
+      });
+      themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+      resize();
+      const sizeObs = new ResizeObserver(() => resize());
+      sizeObs.observe(hero);
+      const seenObs = new IntersectionObserver(([e]) => {
+        onScreen = e.isIntersecting;
+        run();
+      });
+      seenObs.observe(hero);
+      document.addEventListener('visibilitychange', run, { signal });
       run();
-    }).observe(hero);
-    document.addEventListener('visibilitychange', run);
-    run();
-  }
+
+      // Leaving the page (client-side navigation): stop every loop and free the WebGL sea.
+      onLeave(signal, () => {
+        cancelAnimationFrame(raf);
+        cancelAnimationFrame(tween);
+        clearInterval(watch);
+        themeObs.disconnect();
+        sizeObs.disconnect();
+        seenObs.disconnect();
+        breach?.stop();
+        ocean?.destroy();
+      });
+    }
+  });
 </script>
 
 <style>

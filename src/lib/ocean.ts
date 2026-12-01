@@ -128,7 +128,15 @@ void main(){
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-export type Ocean = { start: () => void; stop: () => void; resize: () => void; still: () => void; setPalette: (p: OceanPalette) => void };
+export type Ocean = {
+  start: () => void;
+  stop: () => void;
+  resize: () => void;
+  still: () => void;
+  setPalette: (p: OceanPalette) => void;
+  /** Stop for good and hand the WebGL context back (browsers allow only a few at once). */
+  destroy: () => void;
+};
 
 export function createOcean(canvas: HTMLCanvasElement, palette: OceanPalette = PALETTES.night): Ocean | null {
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' });
@@ -225,6 +233,12 @@ export function createOcean(canvas: HTMLCanvasElement, palette: OceanPalette = P
       raf = requestAnimationFrame(frame);
     },
     stop: () => cancelAnimationFrame(raf),
+    destroy: () => {
+      cancelAnimationFrame(raf);
+      if (lost) return;
+      lost = true;
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    },
     still: () => {
       if (!lost) render(t0 + 4000);
     },
