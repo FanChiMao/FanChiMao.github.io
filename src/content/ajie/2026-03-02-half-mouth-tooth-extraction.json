@@ -1,0 +1,61 @@
+{
+  "date": "2026-03-02",
+  "from": "2026-03-01",
+  "title": {
+    "en": "Ajie's Dental Surgery",
+    "zh-tw": "阿桔的半口拔牙手術",
+    "zh-cn": "阿桔的半口拔牙手术",
+    "ja": "アジエの抜歯手術"
+  },
+  "location": {
+    "en": "Bright Life Animal Hospital",
+    "zh-tw": "旭生動物醫院",
+    "zh-cn": "旭生动物医院",
+    "ja": "旭生動物病院"
+  },
+  "cover": {
+    "src": "/media/ajie/2026-03-02-half-mouth-tooth-extraction-df153c0e-1613-4d19-b2f9-86696b8be793.jpg",
+    "alt": {
+      "en": "Illustration: Ajie, an orange tabby, undergoes preoperative blood tests and dental surgery before returning home in a protective cone to recover.",
+      "zh-tw": "插畫：橘色虎斑貓阿桔經歷術前抽血檢查及半口拔牙手術，順利回家後戴著頭套安心休養",
+      "zh-cn": "插画：橘色虎斑猫阿桔经历术前抽血检查及半口拔牙手术，顺利回家后戴着头套安心休养",
+      "ja": "イラスト：茶トラのアジエが術前の血液検査と抜歯手術を受け、無事に帰宅してエリザベスカラーをつけながら休んでいる"
+    }
+  },
+  "media": [
+    {
+      "type": "image",
+      "src": "/media/ajie/2026-03-02-half-mouth-tooth-extraction-img-7317.jpg"
+    },
+    {
+      "type": "image",
+      "src": "/media/ajie/2026-03-02-half-mouth-tooth-extraction-img-7318.jpg"
+    },
+    {
+      "type": "image",
+      "src": "/media/ajie/2026-03-02-half-mouth-tooth-extraction-img-7319.jpg"
+    },
+    {
+      "type": "image",
+      "src": "/media/ajie/2026-03-02-half-mouth-tooth-extraction-img-7320.jpg"
+    },
+    {
+      "type": "image",
+      "src": "/media/ajie/2026-03-02-half-mouth-tooth-extraction-img-7323.jpg"
+    },
+    {
+      "type": "image",
+      "src": "/media/ajie/2026-03-02-half-mouth-tooth-extraction-img-7324.jpg"
+    },
+    {
+      "type": "image",
+      "src": "/media/ajie/2026-03-02-half-mouth-tooth-extraction-img-7325.jpg"
+    }
+  ],
+  "caption": {
+    "en": "After returning to Taipei, I finally had to deal with Ajie's dental problems.\n\nOn March 1, I took him to the vet for preoperative blood tests, followed by his partial tooth extraction surgery on March 2.\n\nI took some time off work in the morning to drop him off at the hospital, but I wouldn't be able to pick him up until the afternoon.\n\nTo be honest, it was really hard thinking about how scared he must have been in an unfamiliar environment. But I couldn't stay by his side the whole time, so all I could do was leave him in the vet's care.\n\nAfter work, I finally went back to the hospital to pick him up. Thankfully, the surgery went smoothly!\n\nNow it's time to put the protective cone back on and get ready for another week of postoperative care.\n\nHopefully, once he recovers, eating will no longer be such an uncomfortable experience for him.",
+    "zh-tw": "回到台北後，終於要來面對阿桔的牙齒問題了。\n\n3/1 先帶牠去做術前抽血檢查，3/2 正式進行半口拔牙手術。\n\n當天早上特地請假送阿桔去醫院，但要等到下午才能接牠回家。\n\n說實話，想到牠自己待在陌生的環境，一定會很害怕，心裡還是滿難受的。但我也沒辦法一直陪在牠旁邊，只能交給醫生了。\n\n下班後終於可以去醫院接阿桔，好在手術一切順利！\n\n久違的頭套又戴回來了，接下來準備進行一個禮拜的術後復原照護。\n\n希望這次手術之後，阿桔吃飯的時候就不用再那麼不舒服了。",
+    "zh-cn": "回到台北后，终于要来面对阿桔的牙齿问题了。\n\n3/1 先带它去做术前抽血检查，3/2 正式进行半口拔牙手术。\n\n当天早上特地请假送阿桔去医院，但要等到下午才能接它回家。\n\n说实话，想到它自己待在陌生的环境，一定会很害怕，心里还是挺难受的。但我也没办法一直陪在它旁边，只能交给医生了。\n\n下班后终于可以去医院接阿桔，好在手术一切顺利！\n\n久违的头套又戴回来了，接下来准备进行一个星期的术后恢复护理。\n\n希望这次手术之后，阿桔吃饭的时候就不用再那么不舒服了。",
+    "ja": "台北に戻ってきて、いよいよアジエの歯の問題と向き合うことになった。\n\n3月1日に術前の血液検査を受け、3月2日に部分抜歯の手術を行った。\n\n当日は朝から仕事を休んでアジエを病院に預けたけど、迎えに行けるのは午後になってからだった。\n\n正直、慣れない環境でひとりになって、きっと怖い思いをしているんだろうなと考えると、やっぱりつらかった。でも、ずっとそばにいてあげることもできないので、先生にお任せするしかなかった。\n\n仕事が終わって、ようやくアジエを迎えに病院へ。幸い、手術は無事に終わった！\n\n久しぶりにエリザベスカラーをつけることになり、これからまた1週間ほど術後のケアを頑張る予定。\n\n今回の手術で、少しでもごはんを食べるときのつらさがなくなってくれるといいな。"
+  }
+}
