@@ -3,6 +3,7 @@ import Base from './Base.astro';
 import Nav from '@/components/Nav.astro';
 import Footer from '@/components/Footer.astro';
 import PassportToast from '@/components/personal/PassportToast.astro';
+import MusicPlayer from '@/components/personal/MusicPlayer.astro';
 import '@/styles/personal.css';
 import type { Locale } from '@/i18n/ui';
 import { personalUi } from '@/i18n/personal';
@@ -40,6 +41,7 @@ const passportStrings = JSON.stringify({
   <main id="main" class="pw" data-chapter={chapter}>
     <slot />
     <div hidden data-passport-strings={passportStrings}></div>
+    <MusicPlayer {lang} />
   </main>
   <Footer {lang} {path} />
   <PassportToast />

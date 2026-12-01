@@ -63,6 +63,16 @@ const en = {
     kicker: 'Off the clock',
     title: 'Other frequencies',
   },
+  /** Background music player (bottom right of every personal page). */
+  music: {
+    label: 'Background music',
+    play: 'Play background music',
+    expand: 'Show track details',
+    loop: 'Repeat',
+    seek: 'Seek',
+    permission: 'Used with permission.',
+    original: 'Listen to the original on YouTube',
+  },
   gallery: {
     filter: 'Filter albums',
     all: 'All',
@@ -255,6 +265,15 @@ const zhTw: PersonalUI = {
     kicker: '下班之後',
     title: '其他的頻率',
   },
+  music: {
+    label: '背景音樂',
+    play: '播放背景音樂',
+    expand: '顯示曲目資訊',
+    loop: '重複播放',
+    seek: '播放進度',
+    permission: '經原作者授權使用。',
+    original: '到 YouTube 聆聽原曲',
+  },
   gallery: {
     filter: '篩選相簿',
     all: '全部',
@@ -444,6 +463,15 @@ const zhCn: PersonalUI = {
     kicker: '下班之后',
     title: '其他的频率',
   },
+  music: {
+    label: '背景音乐',
+    play: '播放背景音乐',
+    expand: '显示曲目信息',
+    loop: '循环播放',
+    seek: '播放进度',
+    permission: '经原作者授权使用。',
+    original: '到 YouTube 收听原曲',
+  },
   gallery: {
     filter: '筛选相册',
     all: '全部',
@@ -632,6 +660,15 @@ const ja: PersonalUI = {
   frequencies: {
     kicker: 'オフの時間',
     title: 'ほかの周波数',
+  },
+  music: {
+    label: 'BGM',
+    play: 'BGM を再生',
+    expand: '曲の情報を表示',
+    loop: 'リピート',
+    seek: '再生位置',
+    permission: '作者の許可を得て使用しています。',
+    original: 'YouTube で原曲を聴く',
   },
   gallery: {
     filter: 'アルバムを絞り込む',

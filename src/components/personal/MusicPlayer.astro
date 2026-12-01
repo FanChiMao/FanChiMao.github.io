@@ -1,0 +1,653 @@
+---
+/**
+ * Background music for the personal world: a small pill in the bottom right corner
+ * that opens into a card with the track, a seek bar and the required credit.
+ *
+ * Never autoplays. The site is multi-page, so each navigation reloads the player;
+ * its position and play state are kept in sessionStorage and picked up on the next
+ * page. If the browser blocks resuming there, it resumes on the visitor's next tap or key.
+ *
+ * It sits inside <main> (see PersonalLayout) so the in-place language switch updates its
+ * labels. Labels that scripts would change are avoided: state lives in aria-pressed,
+ * aria-expanded and data-state, which the switch leaves alone.
+ */
+import { Icon } from 'astro-icon/components';
+import type { Locale } from '@/i18n/ui';
+import { personalUi } from '@/i18n/personal';
+import { bgm } from '@/lib/bgm';
+
+interface Props {
+  lang: Locale;
+}
+const { lang } = Astro.props;
+const m = personalUi[lang].music;
+---
+
+<aside class="bgm" data-bgm data-state="paused" aria-label={m.label}>
+  <audio data-bgm-audio src={bgm.src} preload="none" loop data-volume={bgm.volume}></audio>
+
+  <div class="bgm__panel" id="bgm-panel" data-bgm-panel hidden>
+    <div class="bgm__head">
+      <span class="bgm__cover" aria-hidden="true">
+        <Icon name="lucide:music-2" />
+        {bgm.cover && <img src={bgm.cover} alt="" width="56" height="56" loading="lazy" decoding="async" data-bgm-cover />}
+      </span>
+      <div class="bgm__meta">
+        <strong class="bgm__title">{bgm.title}</strong>
+        <span class="bgm__artist">{bgm.artist}</span>
+      </div>
+      <button class="bgm__icon-btn" type="button" data-bgm-loop aria-pressed="true" aria-label={m.loop} title={m.loop}>
+        <Icon name="lucide:repeat" />
+      </button>
+    </div>
+    <input class="bgm__seek" type="range" min="0" max="1000" step="1" value="0" data-bgm-seek aria-label={m.seek} />
+    <div class="bgm__time" data-swap-skip aria-hidden="true"><span data-bgm-cur>0:00</span><span data-bgm-dur>--:--</span></div>
+    <p class="bgm__credit">© {bgm.artist} · {m.permission}</p>
+    <a class="bgm__link" href={bgm.youtube} target="_blank" rel="noopener noreferrer">{m.original} <Icon name="lucide:arrow-up-right" /></a>
+  </div>
+
+  <div class="bgm__bar">
+    <button class="bgm__play" type="button" data-bgm-play aria-pressed="false" aria-label={m.play} title={m.play}>
+      <Icon name="lucide:play" class="bgm__i-play" />
+      <Icon name="lucide:pause" class="bgm__i-pause" />
+    </button>
+    <button class="bgm__toggle" type="button" data-bgm-expand aria-expanded="false" aria-controls="bgm-panel" aria-label={m.expand} title={m.expand}>
+      <svg class="bgm__wave" viewBox="0 0 44 18" aria-hidden="true" data-swap-skip>
+        <path class="bgm__echo2" d="M0 9H44"></path>
+        <path class="bgm__echo1" d="M0 9H44"></path>
+        <path class="bgm__line" d="M0 9H44"></path>
+      </svg>
+      <span class="bgm__name">{bgm.title}</span>
+      <Icon name="lucide:chevron-up" class="bgm__chev" />
+    </button>
+  </div>
+</aside>
+
+<script>
+  const KEY = 'bgm';
+  type Saved = { t: number; playing: boolean; loop: boolean; open: boolean };
+
+  const root = document.querySelector<HTMLElement>('[data-bgm]');
+  const audio = root?.querySelector<HTMLAudioElement>('[data-bgm-audio]');
+  if (root && audio) {
+    const panel = root.querySelector<HTMLElement>('[data-bgm-panel]')!;
+    const playBtn = root.querySelector<HTMLButtonElement>('[data-bgm-play]')!;
+    const expandBtn = root.querySelector<HTMLButtonElement>('[data-bgm-expand]')!;
+    const loopBtn = root.querySelector<HTMLButtonElement>('[data-bgm-loop]')!;
+    const seek = root.querySelector<HTMLInputElement>('[data-bgm-seek]')!;
+    const cur = root.querySelector<HTMLElement>('[data-bgm-cur]')!;
+    const dur = root.querySelector<HTMLElement>('[data-bgm-dur]')!;
+    const target = Number(audio.dataset.volume) || 0.5;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // Missing artwork: drop the image and let the placeholder tile show.
+    const cover = root.querySelector<HTMLImageElement>('[data-bgm-cover]');
+    cover?.addEventListener('error', () => cover.remove());
+
+    const read = (): Partial<Saved> => {
+      try {
+        return JSON.parse(sessionStorage.getItem(KEY) ?? '{}');
+      } catch {
+        return {};
+      }
+    };
+    const save = () => {
+      try {
+        const s: Saved = { t: audio.currentTime, playing: !audio.paused, loop: audio.loop, open: !panel.hidden };
+        sessionStorage.setItem(KEY, JSON.stringify(s));
+      } catch {
+        /* storage unavailable: the player still works on this page */
+      }
+    };
+
+    const fmt = (s: number) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '--:--');
+    let seeking = false;
+    const paint = () => {
+      if (!seeking && audio.duration) seek.value = String(Math.round((audio.currentTime / audio.duration) * 1000));
+      seek.style.setProperty('--p', `${Number(seek.value) / 10}%`);
+      cur.textContent = fmt(audio.currentTime);
+      dur.textContent = fmt(audio.duration);
+    };
+
+    // Fade in so the music never starts with a jolt.
+    let fade = 0;
+    const fadeIn = () => {
+      cancelAnimationFrame(fade);
+      if (reduce) return void (audio.volume = target);
+      audio.volume = 0;
+      const start = performance.now();
+      const step = (now: number) => {
+        // rAF's timestamp is the frame start, which can be slightly before `start`.
+        const k = Math.min(1, Math.max(0, (now - start) / 1200));
+        audio.volume = target * k;
+        if (k < 1) fade = requestAnimationFrame(step);
+      };
+      fade = requestAnimationFrame(step);
+    };
+
+    // ---- Resonance line: one frequency, pinned at both ends like a plucked string, with two
+    // fading echoes trailing behind. Its swing follows the music's loudness when Web Audio is
+    // available, and settles to a flat line on pause.
+    const paths = Array.from(root.querySelectorAll<SVGPathElement>('.bgm__wave path')); // echo2, echo1, line
+    const W = 44;
+    const MID = 9;
+    let ctx: AudioContext | undefined;
+    let analyser: AnalyserNode | undefined;
+    let buf: Uint8Array<ArrayBuffer> | undefined;
+    // Only ever built inside a click or key press: a context created without one starts
+    // suspended, and routing the audio through it would silence the song.
+    // The audio is wired in only once the context is confirmed running.
+    let wired = false;
+    const listen = () => {
+      try {
+        ctx ??= new AudioContext();
+      } catch {
+        return;
+      }
+      const c = ctx;
+      c.resume()
+        .then(() => {
+          if (wired || c.state !== 'running') return;
+          wired = true;
+          analyser = c.createAnalyser();
+          analyser.fftSize = 512;
+          c.createMediaElementSource(audio).connect(analyser);
+          analyser.connect(c.destination);
+          buf = new Uint8Array(analyser.fftSize);
+        })
+        .catch(() => {});
+    };
+    const loudness = (t: number) => {
+      if (analyser && buf && ctx?.state === 'running') {
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += ((v - 128) / 128) ** 2;
+        return Math.min(1, Math.sqrt(sum / buf.length) * 4);
+      }
+      // No analyser: a slow, uneven breath.
+      return 0.55 + 0.25 * Math.sin(t * 1.3) + 0.12 * Math.sin(t * 3.7);
+    };
+    const curve = (amp: number, phase: number) => {
+      let d = '';
+      for (let x = 0; x <= W; x += 1) {
+        const pin = Math.sin((Math.PI * x) / W) ** 2;
+        const y = MID - amp * 7.5 * pin * Math.sin((x / W) * Math.PI * 5 - phase);
+        d += `${x ? 'L' : 'M'}${x} ${y.toFixed(2)}`;
+      }
+      return d;
+    };
+    let amp = 0;
+    let raf = 0;
+    const draw = (now: number) => {
+      const t = now / 1000;
+      const goal = audio.paused ? 0 : loudness(t);
+      amp += (goal - amp) * (goal > amp ? 0.25 : 0.08);
+      const phase = t * 4;
+      paths[2].setAttribute('d', curve(amp, phase));
+      paths[1].setAttribute('d', curve(amp * 0.6, phase - 1.2));
+      paths[0].setAttribute('d', curve(amp * 0.32, phase - 2.4));
+      if (audio.paused && amp < 0.005) {
+        for (const p of paths) p.setAttribute('d', `M0 ${MID}H${W}`);
+        raf = 0;
+        return;
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    const animate = () => {
+      if (!reduce) {
+        if (!raf) raf = requestAnimationFrame(draw);
+        return;
+      }
+      // Reduced motion: a still wave while playing, a flat line when paused.
+      const a = audio.paused ? 0 : 0.7;
+      paths.forEach((p, i) => p.setAttribute('d', curve(a * [0.32, 0.6, 1][i], 1.2 * (i - 2))));
+    };
+
+    const play = () => {
+      fadeIn();
+      return audio.play();
+    };
+    const sync = () => {
+      const on = !audio.paused;
+      root.dataset.state = on ? 'playing' : root.dataset.state === 'waiting' ? 'waiting' : 'paused';
+      playBtn.setAttribute('aria-pressed', String(on));
+      animate();
+      save();
+    };
+
+    playBtn.addEventListener('click', () => {
+      listen();
+      if (audio.paused) play().catch(() => {});
+      else audio.pause();
+    });
+    expandBtn.addEventListener('click', () => {
+      panel.hidden = !panel.hidden;
+      expandBtn.setAttribute('aria-expanded', String(!panel.hidden));
+      save();
+    });
+    loopBtn.addEventListener('click', () => {
+      audio.loop = !audio.loop;
+      loopBtn.setAttribute('aria-pressed', String(audio.loop));
+      save();
+    });
+    seek.addEventListener('input', () => {
+      seeking = true;
+      seek.style.setProperty('--p', `${Number(seek.value) / 10}%`);
+      if (audio.duration) cur.textContent = fmt((Number(seek.value) / 1000) * audio.duration);
+    });
+    seek.addEventListener('change', () => {
+      seeking = false;
+      if (audio.duration) audio.currentTime = (Number(seek.value) / 1000) * audio.duration;
+    });
+    // Seeking before the file has loaded: load it first, then jump.
+    seek.addEventListener('pointerdown', () => {
+      if (audio.preload === 'none') audio.preload = 'metadata';
+      if (audio.readyState === 0) audio.load();
+    });
+
+    audio.addEventListener('play', sync);
+    audio.addEventListener('pause', sync);
+    audio.addEventListener('ended', sync);
+    audio.addEventListener('loadedmetadata', paint);
+    let last = 0;
+    audio.addEventListener('timeupdate', () => {
+      paint();
+      if (audio.currentTime - last > 2 || audio.currentTime < last) {
+        last = audio.currentTime;
+        save();
+      }
+    });
+    addEventListener('pagehide', save);
+
+    // Step aside when a video on the page plays with sound (e.g. the gallery cinema).
+    const yield_ = (e: Event) => {
+      const v = e.target as HTMLMediaElement;
+      if (v !== audio && v instanceof HTMLMediaElement && !v.paused && !v.muted && v.volume > 0) audio.pause();
+    };
+    document.addEventListener('play', yield_, true);
+    document.addEventListener('volumechange', yield_, true);
+
+    // ---- Pick up where the previous page left off.
+    const s = read();
+    if (s.loop === false) {
+      audio.loop = false;
+      loopBtn.setAttribute('aria-pressed', 'false');
+    }
+    if (s.open) {
+      panel.hidden = false;
+      expandBtn.setAttribute('aria-expanded', 'true');
+    }
+    if (s.t || s.playing) {
+      audio.preload = 'auto';
+      const t = s.t ?? 0;
+      audio.addEventListener('loadedmetadata', () => (audio.currentTime = Math.min(t, (audio.duration || t + 1) - 0.5)), { once: true });
+      audio.load();
+    }
+    if (s.playing) {
+      play().catch(() => {
+        // Autoplay blocked on this page: resume on the visitor's next interaction.
+        root.dataset.state = 'waiting';
+        const resume = (e: Event) => {
+          off();
+          if (playBtn.contains(e.target as Node)) return; // the button's own click handles it
+          listen();
+          play().catch(() => {});
+        };
+        const off = () => {
+          removeEventListener('pointerup', resume, true);
+          removeEventListener('keydown', resume, true);
+        };
+        addEventListener('pointerup', resume, true);
+        addEventListener('keydown', resume, true);
+        audio.addEventListener('play', off, { once: true });
+      });
+    }
+    paint();
+  }
+</script>
+
+<style>
+  .bgm {
+    --bg-ink: #e6f1fb;
+    --bg-dim: rgb(230 241 251 / 0.62);
+    --bg-accent: #7fd8e6;
+    --bg-line: rgb(127 216 230 / 0.28);
+    --bg-fill: rgb(4 14 28 / 0.86);
+    --bg-track: rgb(230 241 251 / 0.18);
+    position: fixed;
+    right: max(1rem, env(safe-area-inset-right));
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.6rem;
+    max-width: calc(100vw - max(1rem, env(safe-area-inset-left)) - max(1rem, env(safe-area-inset-right)));
+    color: var(--bg-ink);
+    font-size: 0.9rem;
+  }
+  :global([data-theme='light']) .bgm {
+    --bg-ink: #0a1626;
+    --bg-dim: #566a80;
+    --bg-accent: #0b6f8c;
+    --bg-line: rgb(11 111 140 / 0.25);
+    --bg-fill: rgb(255 255 255 / 0.92);
+    --bg-track: rgb(10 22 38 / 0.14);
+  }
+
+  .bgm__bar,
+  .bgm__panel {
+    border: 1px solid var(--bg-line);
+    background: var(--bg-fill);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 18px 50px -18px rgb(0 0 0 / 0.6);
+  }
+
+  /* ---- Collapsed pill */
+  .bgm__bar {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.3rem 0.35rem 0.3rem 0.3rem;
+    border-radius: 999px;
+  }
+  .bgm__play {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex: none;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bg-ink);
+    color: var(--bg-fill);
+    cursor: pointer;
+    transition: scale 0.2s var(--ease-out);
+  }
+  .bgm__play:hover {
+    scale: 1.06;
+  }
+  .bgm__play :global(svg) {
+    grid-area: 1 / 1;
+    width: 1rem;
+    height: 1rem;
+  }
+  .bgm__play :global(.bgm__i-play) {
+    translate: 1px 0;
+  }
+  .bgm__play :global(.bgm__i-pause),
+  .bgm[data-state='playing'] .bgm__play :global(.bgm__i-play) {
+    display: none;
+  }
+  .bgm[data-state='playing'] .bgm__play :global(.bgm__i-pause) {
+    display: block;
+  }
+  /* Waiting to resume after a page change: a soft pulse invites a tap. */
+  .bgm[data-state='waiting'] .bgm__play {
+    animation: bgm-pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes bgm-pulse {
+    50% {
+      box-shadow: 0 0 0 6px rgb(127 216 230 / 0.25);
+    }
+  }
+
+  .bgm__toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+    padding: 0.35rem 0.4rem 0.35rem 0.5rem;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .bgm__name {
+    max-width: 9.5rem;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 500;
+  }
+  .bgm__toggle :global(.bgm__chev) {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    color: var(--bg-dim);
+    transition: rotate 0.3s var(--ease-out);
+  }
+  .bgm__toggle[aria-expanded='true'] :global(.bgm__chev) {
+    rotate: 180deg;
+  }
+
+  /* 52Hz in miniature: one frequency and its fading echoes (drawn by the script). */
+  .bgm__wave {
+    width: 2.75rem;
+    height: 1.125rem;
+    flex: none;
+    overflow: visible;
+  }
+  .bgm__wave path {
+    fill: none;
+    stroke: var(--bg-accent);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .bgm__line {
+    stroke-width: 1.6;
+  }
+  .bgm__echo1 {
+    stroke-width: 1.2;
+    opacity: 0.45;
+  }
+  .bgm__echo2 {
+    stroke-width: 1;
+    opacity: 0.2;
+  }
+
+  /* Sonar: rings leave the play button while the song is out in the water. */
+  .bgm__play {
+    position: relative;
+  }
+  .bgm__play::before,
+  .bgm__play::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--bg-accent);
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .bgm[data-state='playing'] .bgm__play::before,
+  .bgm[data-state='playing'] .bgm__play::after {
+    animation: bgm-sonar 3.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+  }
+  .bgm[data-state='playing'] .bgm__play::after {
+    animation-delay: 1.6s;
+  }
+  @keyframes bgm-sonar {
+    from {
+      opacity: 0.55;
+      scale: 1;
+    }
+    to {
+      opacity: 0;
+      scale: 2.1;
+    }
+  }
+
+  /* ---- Expanded card */
+  .bgm__panel {
+    width: min(20rem, 100%);
+    padding: 1rem;
+    border-radius: 18px;
+    animation: bgm-in 0.35s var(--ease-out);
+  }
+  .bgm__panel[hidden] {
+    display: none;
+  }
+  @keyframes bgm-in {
+    from {
+      opacity: 0;
+      translate: 0 10px;
+    }
+  }
+  .bgm__head {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+  /* A sea-and-sky tile with a note, covered by the artwork once it loads. */
+  .bgm__cover {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 3.5rem;
+    height: 3.5rem;
+    flex: none;
+    overflow: hidden;
+    border-radius: 10px;
+    background: radial-gradient(80% 60% at 30% 20%, rgb(147 169 255 / 0.55), transparent 70%), linear-gradient(160deg, #0b2a4a, #04101f);
+    color: #7fd8e6;
+  }
+  .bgm__cover :global(svg) {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+  .bgm__cover img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .bgm__meta {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    line-height: 1.3;
+  }
+  .bgm__title {
+    font-family: var(--font-display);
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+  .bgm__artist {
+    color: var(--bg-dim);
+    font-size: 0.8rem;
+  }
+  .bgm__icon-btn {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    flex: none;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--bg-dim);
+    cursor: pointer;
+  }
+  .bgm__icon-btn[aria-pressed='true'] {
+    color: var(--bg-accent);
+    background: var(--bg-track);
+  }
+  .bgm__icon-btn :global(svg) {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .bgm__seek {
+    --p: 0%;
+    display: block;
+    width: 100%;
+    height: 1.25rem;
+    margin: 0.85rem 0 0;
+    background: none;
+    cursor: pointer;
+    appearance: none;
+  }
+  .bgm__seek::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(var(--bg-accent), var(--bg-accent)) 0 / var(--p) 100% no-repeat, var(--bg-track);
+  }
+  .bgm__seek::-moz-range-track {
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(var(--bg-accent), var(--bg-accent)) 0 / var(--p) 100% no-repeat, var(--bg-track);
+  }
+  .bgm__seek::-webkit-slider-thumb {
+    width: 11px;
+    height: 11px;
+    margin-top: -4px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bg-ink);
+    appearance: none;
+  }
+  .bgm__seek::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bg-ink);
+  }
+  .bgm__time {
+    display: flex;
+    justify-content: space-between;
+    color: var(--bg-dim);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .bgm__credit {
+    margin: 0.75rem 0 0.35rem;
+    color: var(--bg-dim);
+    font-size: 0.8rem;
+  }
+  .bgm__link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: inherit;
+    font-size: 0.8rem;
+    text-decoration: underline;
+    text-decoration-color: var(--bg-line);
+    text-underline-offset: 3px;
+  }
+  .bgm__link:hover {
+    color: var(--bg-accent);
+  }
+  .bgm__link :global(svg) {
+    width: 0.85rem;
+    height: 0.85rem;
+  }
+
+  .bgm :is(button, a, input):focus-visible {
+    outline: 2px solid var(--bg-accent);
+    outline-offset: 2px;
+  }
+
+  /* Narrow screens: just the play button and the waves; the title lives in the card. */
+  @media (max-width: 480px) {
+    .bgm__name {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bgm[data-state='playing'] .bgm__play::before,
+    .bgm[data-state='playing'] .bgm__play::after {
+      animation: none;
+    }
+    .bgm[data-state='waiting'] .bgm__play,
+    .bgm__panel {
+      animation: none;
+    }
+  }
+</style>
