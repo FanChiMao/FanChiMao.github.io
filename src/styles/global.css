@@ -95,6 +95,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* No double-tap zoom (a quick second tap on "next" zoomed the page on iPhone); pinch zoom stays. */
+  touch-action: manipulation;
   scroll-behavior: smooth;
   scroll-padding-top: calc(var(--nav-h) + 12px);
   background: var(--bg);
