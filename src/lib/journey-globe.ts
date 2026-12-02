@@ -44,14 +44,17 @@ export type GlobeView = {
   flyToAll(pins: Pin[]): void;
   /** Back to the whole globe, centred on the pins. */
   reset(instant?: boolean): void;
-  /** Turn like the real Earth (west to east) or stop. */
-  setSpin(on: boolean): void;
-  /** Called when spinning starts or stops (also when the reader grabs the globe). */
-  onSpin(cb: (on: boolean) => void): void;
+  /**
+   * Hold the spin for a reason of the page's own (an open card, the tour) or let it go. The globe
+   * turns whenever nothing holds it; once the last hold goes it rests a moment, then eases back in.
+   */
+  hold(reason: string, on: boolean): void;
   /** Called once per gesture when the reader really turns or zooms the globe (not on a plain tap, not on flyTo). */
   onUserMove(cb: () => void): void;
   pause(): void;
   resume(): void;
+  /** A panel covers this many pixels of the bottom: keep the globe's centre in the part still in view. */
+  setInset(px: number): void;
   /** Stop for good and free the WebGL context (when the page is left). */
   destroy(): void;
 };
@@ -248,7 +251,7 @@ function paint(rings: Ring[], c: Palette, v: View): HTMLCanvasElement {
 /** A piece of sphere just above the globe, covering a View, for a detail canvas. */
 function patchGeometry(v: View): BufferGeometry {
   const N = 48;
-  const r = RADIUS * 1.0006;
+  const r = RADIUS * 1.00002; // just above the ground (about 130 m): the camera comes down to a few km
   const pos: number[] = [], nrm: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let i = 0; i <= N; i++) {
     const lat = Math.max(-89.9, Math.min(89.9, v.lat0 + ((v.lat1 - v.lat0) * i) / N));
@@ -277,6 +280,8 @@ function patchGeometry(v: View): BufferGeometry {
 
 /** Pins closer than this on screen (px) are drawn as one group. */
 const GROUP_PX = 56;
+/** Height of the pins above the ground, in Earth radii (about 130 m): below the closest the camera gets. */
+const PIN_ALT = 0.00002;
 const toRad = Math.PI / 180;
 
 /** Unit-vector mean of points (works across the date line). */
@@ -320,7 +325,7 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
     .atmosphereAltitude(0.2)
     .htmlLat('lat')
     .htmlLng('lng')
-    .htmlAltitude(0.002)
+    .htmlAltitude(PIN_ALT)
     .htmlElement((d) => draw(d as Mark))
     .htmlTransitionDuration(0)
     // Pins on the far side of the Earth fade out instead of showing through it.
@@ -365,7 +370,7 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
       }
       const aspect = Math.max(1, stage.clientWidth / Math.max(1, stage.clientHeight));
       const cos = Math.max(0.2, Math.cos(lat * toRad));
-      const halfLat = Math.min(40, Math.max(1.5, altitude * 42));
+      const halfLat = Math.min(40, Math.max(0.02, altitude * 42));
       const halfLng = Math.min(90, (halfLat * aspect) / cos);
       const v: View = {
         lat0: Math.max(-90, lat - halfLat),
@@ -419,19 +424,50 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
   controls.dampingFactor = 0.08;
   controls.rotateSpeed = 0.6;
   controls.zoomSpeed = 0.9;
-  controls.minDistance = RADIUS * 1.06; // regional scale: the painted coastline stays crisp
+  // Down to about 2.5 km above the ground (a view a couple of km wide): close enough to tell apart
+  // milestones a few hundred metres from each other. Ones at the very same place stay one bubble.
+  controls.minDistance = RADIUS * 1.0004;
   controls.maxDistance = RADIUS * 5;
-  // Spin like the real Earth: west to east, so the surface moves left to right. A positive speed
-  // orbits the camera westward (towards lower longitudes), which turns the Earth eastward under it.
-  // Stops for good once the reader takes over.
-  let spinListener: (on: boolean) => void = () => {};
-  const spin = (on: boolean) => {
-    controls.autoRotate = on;
-    spinListener(on);
+  // ---- Spin like the real Earth: west to east, so the surface moves left to right. A positive
+  // speed orbits the camera westward (towards lower longitudes), which turns the Earth eastward
+  // under it. It turns whenever nothing holds it: the reader's drag or zoom, a camera flight, or
+  // the page (an open card, the tour). Let go, it rests a moment and then eases back in. Zoomed in
+  // on a region it stays put: the reader is looking at something there, and the sharp detail layer
+  // is only painted for a resting camera. Never with reduced motion.
+  const SPIN = 0.45;
+  const REST = 2000; // ms of stillness after the last hold goes
+  const EASE = 1000; // ms to get back up to speed
+  const holds = new Set<string>();
+  let restUntil = 0;
+  let spinSince = 0;
+  const hold = (why: string, on: boolean) => {
+    if (on) holds.add(why);
+    else if (holds.delete(why)) restUntil = performance.now() + REST;
   };
-  controls.autoRotateSpeed = 0.45;
-  controls.autoRotate = !reduceMotion;
-  controls.addEventListener('start', () => controls.autoRotate && spin(false));
+  controls.autoRotate = false;
+  controls.addEventListener('start', () => hold('drag', true));
+  controls.addEventListener('end', () => hold('drag', false));
+  let flight = 0;
+  const fly = (ms: number) => {
+    if (!ms) return;
+    hold('fly', true);
+    clearTimeout(flight);
+    flight = window.setTimeout(() => hold('fly', false), ms);
+  };
+  /** Every frame: spin or not, easing the speed up after a rest. */
+  const updateSpin = (t: number) => {
+    const free = !reduceMotion && holds.size === 0 && t >= restUntil && g.pointOfView().altitude > DETAIL_BELOW;
+    if (!free) {
+      controls.autoRotate = false;
+      return;
+    }
+    if (!controls.autoRotate) {
+      controls.autoRotate = true;
+      spinSince = t;
+    }
+    const k = Math.min(1, (t - spinSince) / EASE);
+    controls.autoRotateSpeed = SPIN * (1 - (1 - k) ** 3);
+  };
 
   // A drag or zoom by the reader ('start' only fires for user input). A tap on a pin can also
   // start a gesture, so it only counts once the camera has really moved.
@@ -476,7 +512,7 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
     const groups: { pins: Pin[]; x: number; y: number; front: boolean }[] = [];
     for (const p of pins) {
       if (p.id === solo) continue;
-      const { x, y } = g.getScreenCoords(p.lat, p.lng, 0.002);
+      const { x, y } = g.getScreenCoords(p.lat, p.lng, PIN_ALT);
       const front = facing(p);
       // Off-screen or behind the Earth: drawn alone (MiniGlobe hides it), never pulls others in.
       const near = front && x > -GROUP_PX && y > -GROUP_PX && x < w + GROUP_PX && y < h + GROUP_PX ? groups.find((gr) => gr.front && Math.hypot(gr.x - x, gr.y - y) < GROUP_PX) : undefined;
@@ -529,6 +565,7 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
     }
     // The detail canvas is painted only once the camera has rested a moment (not mid-flight).
     detail.update(t - movedAt > 160);
+    updateSpin(t);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -547,25 +584,23 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
       regroup(true);
     },
     flyTo(p) {
-      if (controls.autoRotate) spin(false);
+      fly(ms(1600));
       g.pointOfView({ lat: p.lat, lng: p.lng, altitude: 0.35 }, ms(1600));
     },
     flyToAll(list) {
       if (!list.length) return;
-      if (controls.autoRotate) spin(false);
+      fly(ms(1400));
       const c = centreOf(list);
       const spread = Math.max(...list.map((p) => arc(c, p)));
       // About 2.4 x the spread fills the view comfortably; never closer than the zoom limit.
       g.pointOfView({ ...c, altitude: Math.min(1.9, Math.max(0.07, spread * 2.4 + 0.05)) }, ms(1400));
     },
     reset(instant = false) {
+      if (!instant) fly(ms(1200));
       g.pointOfView({ ...centre(), altitude: 1.9 }, instant ? 0 : ms(1200));
     },
-    setSpin: spin,
-    onSpin(cb) {
-      spinListener = cb;
-      cb(controls.autoRotate);
-    },
+    hold,
+    setInset: (px) => g.viewShift(px / 2),
     onUserMove(cb) {
       moveListener = cb;
     },
@@ -581,6 +616,7 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
     },
     destroy: () => {
       looping = false;
+      clearTimeout(flight);
       sizeObs.disconnect();
       themeObs.disconnect();
       g.destroy();

@@ -230,10 +230,6 @@ const unplaced = items.filter((x) => !x.data.coords).length;
                   {p.journey.pause}
                 </span>
               </button>
-              <button type="button" class="jglobe__tool" data-globe-spin aria-pressed="false">
-                <Icon name="lucide:rotate-3d" />
-                {p.journey.spin}
-              </button>
               <button type="button" class="jglobe__tool" data-globe-reset>
                 <Icon name="lucide:globe" />
                 {p.journey.resetView}
@@ -456,6 +452,7 @@ const unplaced = items.filter((x) => !x.data.coords).length;
         backBtn.hidden = true;
         readBtn.hidden = true;
         panel.hidden = false;
+        globe.hold('card', true); // the globe stays still under an open card
         peek(null);
         globe.setPins(pins());
         if (fly) globe.flyToAll(group);
@@ -472,6 +469,7 @@ const unplaced = items.filter((x) => !x.data.coords).length;
         backBtn.hidden = !list;
         readBtn.hidden = false;
         panel.hidden = false;
+        globe.hold('card', true);
         peek(null);
         globe.setPins(pins(), id); // the picked one is never grouped
         globe.flyTo(pin);
@@ -487,7 +485,20 @@ const unplaced = items.filter((x) => !x.data.coords).length;
         list = null;
         peek(null);
         globe?.setPins(pins());
+        globe?.hold('card', false);
       };
+      // Phones: the panel is a sheet across the bottom of the globe. Keep the place in focus
+      // centred in the part of the globe still in view (and free to drag) above it.
+      const fitInset = () => {
+        if (!globe) return;
+        if (panel.hidden) return globe.setInset(0);
+        const s = stage.getBoundingClientRect(), p = panel.getBoundingClientRect();
+        globe.setInset(p.width > s.width * 0.6 ? Math.max(0, s.bottom - p.top) : 0);
+      };
+      const insetObs = new ResizeObserver(fitInset);
+      insetObs.observe(panel);
+      insetObs.observe(stage);
+      onLeave(signal, () => insetObs.disconnect());
 
       async function ensureGlobe() {
         if (globe || loading) return loading ?? undefined;
@@ -507,17 +518,11 @@ const unplaced = items.filter((x) => !x.data.coords).length;
             globe = made;
             globe.setPins(pins());
             globe.reset(true);
-            const spinBtn = globeEl.querySelector<HTMLButtonElement>('[data-globe-spin]')!;
-            globe.onSpin((on) => {
-              spinBtn.setAttribute('aria-pressed', String(on));
-              if (on) stopTour();
-            });
             // Turning the globe away from the picked pin (or the group) closes its card.
             globe.onUserMove(() => {
               stopTour();
               if (!panel.hidden) closePanel();
             });
-            spinBtn.addEventListener('click', () => globe?.setSpin(spinBtn.getAttribute('aria-pressed') !== 'true'));
             status.hidden = true;
             globeEl.classList.add('is-ready');
           } catch {
@@ -760,6 +765,7 @@ const unplaced = items.filter((x) => !x.data.coords).length;
         touring = false;
         clearTimeout(tourTimer);
         playBtn.setAttribute('aria-pressed', 'false');
+        globe?.hold('tour', false);
       }
       /** Rough distance in degrees, to zoom out first between far-apart places. */
       const apart = (a: Pin, b: Pin) => Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180)));
@@ -769,7 +775,7 @@ const unplaced = items.filter((x) => !x.data.coords).length;
         const date = (p: Pin) => byId(p.id)?.dataset.date ?? '';
         const order = pins().sort((a, b) => date(a).localeCompare(date(b)) || a.id.localeCompare(b.id));
         if (!order.length) return;
-        globe.setSpin(false);
+        globe.hold('tour', true);
         touring = true;
         playBtn.setAttribute('aria-pressed', 'true');
         const dwell = 1800; // the card stays this long after the camera arrives
@@ -807,6 +813,18 @@ const unplaced = items.filter((x) => !x.data.coords).length;
       });
       // Long-press on a phone: no context menu (save image / select) over the globe.
       stage.addEventListener('contextmenu', (e) => e.preventDefault());
+      // A wheel over a pin (the picked one always sits in the middle) still zooms the globe: the pins
+      // are HTML over the canvas, so pass the wheel on to the canvas the controls listen to.
+      stage.addEventListener(
+        'wheel',
+        (e) => {
+          const canvas = stage.querySelector('canvas');
+          if (!canvas || e.target === canvas || !(e.target as Element).closest('.gpin')) return;
+          e.preventDefault();
+          canvas.dispatchEvent(new WheelEvent('wheel', e));
+        },
+        { passive: false },
+      );
       globeEl.querySelector('[data-globe-close]')!.addEventListener('click', closePanel);
       backBtn.addEventListener('click', () => list && openList(list, false));
       globeEl.querySelector('[data-globe-read]')!.addEventListener('click', () => {
@@ -1947,10 +1965,15 @@ const unplaced = items.filter((x) => !x.data.coords).length;
     .jglobe__unsupported {
       height: 64vh;
     }
+    /* A compact sheet: a few rows of a list show, the rest scroll inside it. */
     .jglobe__panel {
       left: 0.5rem;
       right: 0.5rem;
       width: auto;
+      padding: 0.8rem 0.9rem 0.75rem;
+    }
+    .jglobe__panel-body :global(.jglobe__list) {
+      max-height: min(9.6rem, 24vh);
     }
   }
 </style>

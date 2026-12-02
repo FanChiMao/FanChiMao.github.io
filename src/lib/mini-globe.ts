@@ -65,6 +65,9 @@ export class MiniGlobe {
   private running = true;
   private raf = 0;
   private tween: { from: Pov; to: Pov; t0: number; ms: number } | null = null;
+  /** The globe's centre moved up by this many pixels (eased towards shiftTo), see viewShift(). */
+  private shift = 0;
+  private shiftTo = 0;
 
   // HTML layer.
   private data: object[] = [];
@@ -93,7 +96,8 @@ export class MiniGlobe {
     this._camera.add(sun);
     this._scene.add(new AmbientLight(0xcccccc, Math.PI), this._camera);
 
-    this.globe = new Mesh(new SphereGeometry(RADIUS, 96, 64), new MeshPhongMaterial({ color: 0x000000 }));
+    // Fine enough that its flat facets stay within about a kilometre of the true sphere when zoomed in close.
+    this.globe = new Mesh(new SphereGeometry(RADIUS, 192, 128), new MeshPhongMaterial({ color: 0x000000 }));
     this.globe.rotation.y = -Math.PI / 2; // texture's prime meridian facing +z, like globe.gl
     this._scene.add(this.globe);
 
@@ -118,7 +122,8 @@ export class MiniGlobe {
     this._controls.addEventListener('change', () => {
       const alt = this.pointOfView().altitude;
       this._controls.rotateSpeed = alt * 0.2;
-      this._controls.zoomSpeed = Math.sqrt(alt) * 0.6;
+      // Each step about a tenth of the height when close, so the last kilometres zoom as smoothly as the first.
+      this._controls.zoomSpeed = Math.min(Math.sqrt(alt) * 0.6, alt * 2);
     });
 
     this.pointOfView({ lat: 0, lng: 0, altitude: 2.5 });
@@ -141,6 +146,12 @@ export class MiniGlobe {
     }
     this._controls.update();
     this.updateLayer();
+    this.fitDepth();
+    if (this.shift !== this.shiftTo) {
+      const d = this.shiftTo - this.shift;
+      this.shift = Math.abs(d) < 0.5 ? this.shiftTo : this.shift + d * 0.15;
+      this.applyView();
+    }
     this._renderer.render(this._scene, this._camera);
     this.raf = requestAnimationFrame(this.frame);
   };
@@ -277,10 +288,35 @@ export class MiniGlobe {
     this.resize();
     return this;
   }
+  /**
+   * Near and far planes follow the camera's height, so it can come down to a few kilometres above
+   * the ground without the surface being clipped, and depth stays precise at every zoom.
+   */
+  private fitDepth() {
+    const d = this._camera.position.length();
+    const near = Math.min(10, Math.max(0.0005, (d - RADIUS) * 0.2));
+    const far = d + RADIUS * 1.5;
+    const cam = this._camera;
+    if (Math.abs(cam.near - near) > near * 0.1 || Math.abs(cam.far - far) > far * 0.1) {
+      cam.near = near;
+      cam.far = far;
+      cam.updateProjectionMatrix();
+    }
+  }
+  private applyView() {
+    if (Math.abs(this.shift) < 0.5) this._camera.clearViewOffset();
+    else this._camera.setViewOffset(this.w, this.h, 0, this.shift, this.w, this.h);
+  }
+  /** Move the globe's centre up by `px` (eased), e.g. to keep the place in focus clear of a panel over the bottom. */
+  viewShift(px: number) {
+    this.shiftTo = Math.round(px);
+    return this;
+  }
   private resize() {
     this._renderer.setSize(this.w, this.h);
     this._camera.aspect = this.w / this.h;
     this._camera.updateProjectionMatrix();
+    this.applyView(); // the offset is given in the full size, which just changed
   }
   pauseAnimation() {
     this.running = false;
