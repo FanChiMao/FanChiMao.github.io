@@ -142,8 +142,16 @@ const m = personalUi[lang].music;
     // Only ever built inside a click or key press: a context created without one starts
     // suspended, and routing the audio through it would silence the song.
     // The audio is wired in only once the context is confirmed running.
+    //
+    // Never on WebKit (Safari, and every browser on iPhone and iPad): it interrupts the context
+    // whenever another video or song plays with sound, and an <audio> wired into a context is tied
+    // to it for good, so the song would play on in silence until a reload. There the line keeps
+    // its own slow breath instead of following the music.
+    const ua = navigator.userAgent;
+    const webkit = /AppleWebKit/.test(ua) && !/Chrome\/|Chromium\/|Android/.test(ua);
     let wired = false;
     const listen = () => {
+      if (webkit) return;
       try {
         ctx ??= new AudioContext();
       } catch {
