@@ -354,48 +354,51 @@ for (const i of byDate) {
         const place = pick(post.data.location);
         return (
           <dialog class="ajie-post" data-post={i} data-slug={post.id} data-date={post.data.date} aria-label={`${c.name}${post.data.title ? ` – ${pick(post.data.title)}` : ''} · ${when(post.data)}`}>
-            <div class="ajie-post__media">
-              <PostMedia {lang} media={post.data.cover ? [{ type: 'image', src: post.data.cover.src, alt: post.data.cover.alt, fit: 'contain' }, ...post.data.media] : post.data.media} firstIsAi={Boolean(post.data.cover)} label={`${c.name} · ${when(post.data)}`} ratio="4 / 5" sizes="(min-width: 900px) 520px, 100vw" />
-            </div>
-            <div class="ajie-post__text">
-              <header class="ajie-post__head">
-                <h2 class="ajie-post__who">
-                  {c.name}
-                  {post.data.title && (
-                    <>
-                      <span class="ajie-post__sep" aria-hidden="true"> – </span>
-                      <span class="sr-only">: </span>
-                      {pick(post.data.title)}
-                    </>
-                  )}
-                </h2>
-                <p class="ajie-post__meta">
-                  <time class="ajie-post__date" datetime={post.data.from ? `${post.data.from}/${post.data.date}` : post.data.date}>
-                    {when(post.data)}
-                  </time>
-                  {place && (
-                    <span class="ajie-post__place">
-                      <Icon name="lucide:map-pin" />
-                      {place}
-                    </span>
-                  )}
-                </p>
-              </header>
-              <div class="ajie-post__caption">
-                {caption.split(/\n{2,}/).map((para) => (
-                  <p>{para}</p>
-                ))}
+            {/* One scrolling body on phones (media, then text); side by side on wide screens. */}
+            <div class="ajie-post__body" data-post-body>
+              <div class="ajie-post__media">
+                <PostMedia {lang} media={post.data.cover ? [{ type: 'image', src: post.data.cover.src, alt: post.data.cover.alt, fit: 'contain' }, ...post.data.media] : post.data.media} firstIsAi={Boolean(post.data.cover)} label={`${c.name} · ${when(post.data)}`} ratio="4 / 5" sizes="(min-width: 900px) 520px, 100vw" />
               </div>
-              {statsEnabled && (
-                <footer class="ajie-post__foot">
-                  <button class="ajie-like" type="button" data-like={post.id} aria-pressed="false" aria-label={p.ajie.like} data-label-on={p.ajie.unlike} data-label-off={p.ajie.like} data-count-label={p.ajie.likes(0)} hidden>
-                    <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></svg>
-                    <span class="ajie-like__count" data-like-count data-swap-skip>
-                      0
-                    </span>
-                  </button>
-                </footer>
-              )}
+              <div class="ajie-post__text">
+                <header class="ajie-post__head">
+                  <h2 class="ajie-post__who">
+                    {c.name}
+                    {post.data.title && (
+                      <>
+                        <span class="ajie-post__sep" aria-hidden="true"> – </span>
+                        <span class="sr-only">: </span>
+                        {pick(post.data.title)}
+                      </>
+                    )}
+                  </h2>
+                  <p class="ajie-post__meta">
+                    <time class="ajie-post__date" datetime={post.data.from ? `${post.data.from}/${post.data.date}` : post.data.date}>
+                      {when(post.data)}
+                    </time>
+                    {place && (
+                      <span class="ajie-post__place">
+                        <Icon name="lucide:map-pin" />
+                        {place}
+                      </span>
+                    )}
+                  </p>
+                </header>
+                <div class="ajie-post__caption">
+                  {caption.split(/\n{2,}/).map((para) => (
+                    <p>{para}</p>
+                  ))}
+                </div>
+                {statsEnabled && (
+                  <footer class="ajie-post__foot">
+                    <button class="ajie-like" type="button" data-like={post.id} aria-pressed="false" aria-label={p.ajie.like} data-label-on={p.ajie.unlike} data-label-off={p.ajie.like} data-count-label={p.ajie.likes(0)} hidden>
+                      <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></svg>
+                      <span class="ajie-like__count" data-like-count data-swap-skip>
+                        0
+                      </span>
+                    </button>
+                  </footer>
+                )}
+              </div>
             </div>
             <button class="icon-btn ajie-post__close" type="button" data-close aria-label={p.posts.close}>
               <Icon name="lucide:x" />
@@ -409,6 +412,34 @@ for (const i of byDate) {
                   <Icon name="lucide:chevron-right" />
                 </button>
               </>
+            )}
+            {/* Phones: a bar along the bottom, never over the text; the like button moves here. */}
+            {(posts.length > 1 || statsEnabled) && (
+              <nav class="ajie-post__bar" aria-label={c.name}>
+                {posts.length > 1 && (
+                  <button class="ajie-post__step ajie-post__step--prev" type="button" data-step="-1">
+                    <Icon name="lucide:chevron-left" />
+                    {p.posts.prev}
+                  </button>
+                )}
+                <span class="ajie-post__mid">
+                  {posts.length > 1 && <span class="ajie-post__pos" data-post-pos data-swap-skip />}
+                  {statsEnabled && (
+                    <button class="ajie-like" type="button" data-like={post.id} aria-pressed="false" aria-label={p.ajie.like} data-label-on={p.ajie.unlike} data-label-off={p.ajie.like} data-count-label={p.ajie.likes(0)} hidden>
+                      <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></svg>
+                      <span class="ajie-like__count" data-like-count data-swap-skip>
+                        0
+                      </span>
+                    </button>
+                  )}
+                </span>
+                {posts.length > 1 && (
+                  <button class="ajie-post__step ajie-post__step--next" type="button" data-step="1">
+                    {p.posts.next}
+                    <Icon name="lucide:chevron-right" />
+                  </button>
+                )}
+              </nav>
             )}
             <div class="ajie-post__pet" data-pet-slot data-swap-skip />
           </dialog>
@@ -599,6 +630,10 @@ for (const i of byDate) {
           b.hidden = to === undefined;
           b.dataset.to = to === undefined ? '' : String(to);
         });
+        // Phones: "3 / 24" in the bottom bar, and a post always starts at its top.
+        d.querySelectorAll<HTMLElement>('[data-post-pos]').forEach((el) => (el.textContent = `${at + 1} / ${seq.length}`));
+        const body = d.querySelector<HTMLElement>('[data-post-body]');
+        if (body) body.scrollTop = 0;
         if (!d.open) d.showModal();
         pet?.react('open', d);
         track('ajie-post', d.dataset.slug ?? String(i));
@@ -1497,6 +1532,13 @@ for (const i of byDate) {
     background: rgb(2 8 20 / 0.7);
     backdrop-filter: blur(6px);
   }
+  /* Wide screens: media and text are the dialog's two grid columns. */
+  .ajie-post__body {
+    display: contents;
+  }
+  .ajie-post__bar {
+    display: none;
+  }
   .ajie-post__media :global(.pmedia) {
     border-radius: 18px 0 0 18px;
     height: 100%;
@@ -1694,24 +1736,102 @@ for (const i of byDate) {
       padding-right: 0.75rem;
     }
   }
+  /*
+   * Phones: media, then text, in one scrolling body; the close button and a bar along the bottom
+   * (previous / position / like / next) stay put outside it, so nothing ever sits on the text.
+   */
   @media (max-width: 899px) {
     .ajie-post[open] {
-      grid-template-columns: 1fr;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .ajie-post__body {
+      display: block;
+      flex: 1;
+      min-height: 0;
       overflow-y: auto;
+      overscroll-behavior: contain;
     }
     .ajie-post__media :global(.pmedia) {
       border-radius: 18px 18px 0 0;
     }
-    .ajie-post__nav {
-      top: auto;
-      bottom: 0.8rem;
-      translate: none;
+    /* About half the screen for the photo, shown whole, so the title and first lines show too. */
+    .ajie-post .ajie-post__media :global(.pmedia__slide) {
+      aspect-ratio: auto;
+      height: min(50svh, calc((100vw - 2rem) * 1.25));
     }
-    .ajie-post__nav--prev {
-      left: 0.8rem;
+    .ajie-post .ajie-post__media :global(:is(.pmedia__slide > img, .pmedia__slide > video, .pmedia__yt img)) {
+      object-fit: contain;
+      background: var(--surface-2);
     }
-    .ajie-post__nav--next {
-      right: 0.8rem;
+    .ajie-post__nav,
+    .ajie-post__foot {
+      display: none;
+    }
+    /* It stays put while the text scrolls under it: give it its own frosted disc. */
+    .ajie-post__close {
+      z-index: 2;
+      border-radius: 50%;
+      background: var(--glass);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
+    }
+    .ajie-post__bar {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.55rem 0.6rem calc(0.55rem + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--border);
+      background: var(--bg-elev);
+    }
+    .ajie-post__step {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      min-height: 2.5rem;
+      padding: 0 0.8rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: none;
+      color: var(--text);
+      font: inherit;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .ajie-post__step--prev {
+      padding-left: 0.5rem;
+    }
+    .ajie-post__step--next {
+      padding-right: 0.5rem;
+    }
+    /* The first / last post: the slot stays, so the middle stays in the middle. */
+    .ajie-post__step[hidden] {
+      display: inline-flex;
+      visibility: hidden;
+    }
+    .ajie-post__step :global(svg) {
+      width: 1.1rem;
+      height: 1.1rem;
+    }
+    .ajie-post__step:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .ajie-post__mid {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      min-width: 0;
+    }
+    .ajie-post__pos {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
   }
   @media (prefers-reduced-motion: reduce) {

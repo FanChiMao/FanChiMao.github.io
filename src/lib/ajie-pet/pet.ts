@@ -117,7 +117,7 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
     if (perched) return [perchX(), perchX()];
     if (!room) return [size * 0.4, innerWidth - size * 0.4];
     const box = (room.querySelector<HTMLElement>('.ajie-post__text') ?? room).getBoundingClientRect();
-    const inset = innerWidth < 900 ? 64 : 24; // phones: the prev / next arrows sit in the bottom corners
+    const inset = 24;
     const lo = box.left + inset + size / 2, hi = box.right - inset - size / 2;
     return lo < hi ? [lo, hi] : [(box.left + box.right) / 2, (box.left + box.right) / 2];
   };
@@ -140,7 +140,10 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
     host.style.position = '';
     host.style.top = '';
     if (room && !room.hasAttribute('open')) return; // closing: keep the last edge (it has no box now)
-    lift = room ? Math.max(0, innerHeight - room.getBoundingClientRect().bottom + 1) : 0;
+    // In a post he stands on its bottom edge, or on top of its bottom bar (phones).
+    const bar = room?.querySelector<HTMLElement>('.ajie-post__bar');
+    const floor = bar && bar.offsetParent ? bar.getBoundingClientRect().top : room?.getBoundingClientRect().bottom;
+    lift = room && floor !== undefined ? Math.max(0, innerHeight - floor + 1) : 0;
     host.style.bottom = room ? `${lift}px` : '';
   };
   let x = -size, y = 0, vy = 0, facing = 1;
