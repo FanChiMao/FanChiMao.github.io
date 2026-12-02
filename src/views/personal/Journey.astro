@@ -196,7 +196,7 @@ const unplaced = items.filter((x) => !x.data.coords).length;
                           </summary>
                           <div class="milestone__body">
                             {m.data.stat && <p class="milestone__stat">{m.data.stat}</p>}
-                            {m.data.media.length > 0 && <PostMedia {lang} media={m.data.media} label={title} ratio="16 / 10" sizes="(min-width: 900px) 720px, 100vw" />}
+                            {m.data.media.length > 0 && <PostMedia {lang} media={m.data.media} label={title} ratio="16 / 10" sizes="(min-width: 900px) 720px, 100vw" whole />}
                             <div class="milestone__story">
                               {story.split(/\n{2,}/).map((para) => (
                                 <p>{para}</p>
@@ -453,6 +453,7 @@ const unplaced = items.filter((x) => !x.data.coords).length;
         readBtn.hidden = true;
         panel.hidden = false;
         globe.hold('card', true); // the globe stays still under an open card
+        revealPanel();
         peek(null);
         globe.setPins(pins());
         if (fly) globe.flyToAll(group);
@@ -470,13 +471,28 @@ const unplaced = items.filter((x) => !x.data.coords).length;
         readBtn.hidden = false;
         panel.hidden = false;
         globe.hold('card', true);
+        if (!auto) revealPanel();
         peek(null);
         globe.setPins(pins(), id); // the picked one is never grouped
-        globe.flyTo(pin);
+        // The tour comes in close (about 64 km up, a view some 60 km wide); a pin picked by hand keeps the region around it.
+        globe.flyTo(pin, auto ? 0.01 : undefined);
         if (!auto) {
           track('milestone', id);
           track('globe-pin', id);
         }
+      }
+      /**
+       * The reader may have picked a pin without scrolling down to the bottom of the globe, where the
+       * card opens: bring the whole card into view, clear of the music player in the corner, by the
+       * least scroll that does it (never pushing the card's top under the nav).
+       */
+      function revealPanel() {
+        requestAnimationFrame(() => {
+          const r = panel.getBoundingClientRect();
+          const navBottom = document.querySelector('[data-nav]')?.getBoundingClientRect().bottom ?? 0;
+          const by = Math.min(r.bottom - (innerHeight - 88), r.top - navBottom - 8);
+          if (by > 1) scrollBy({ top: by, behavior: reduce ? 'auto' : 'smooth' });
+        });
       }
       const closePanel = () => {
         stopTour();
@@ -793,10 +809,12 @@ const unplaced = items.filter((x) => !x.data.coords).length;
           const go = () => {
             if (!touring) return;
             pick(next.id, false, true);
+            if (i === 1) revealPanel(); // once, at the first stop: the reader may scroll away during the tour
             tourTimer = window.setTimeout(step, fly + dwell);
           };
-          // Far apart (another city or country): pull back over both places first, then dive in.
-          if (prev && !reduce && apart(prev, next) > 3) {
+          // Another part of town or further (over about 45 km; the tour flies close, so a longer
+          // straight hop is a blur): pull back over both places first, then dive in.
+          if (prev && !reduce && apart(prev, next) > 0.4) {
             panel.hidden = true;
             globe.flyToAll([prev, next]);
             tourTimer = window.setTimeout(go, 1100);

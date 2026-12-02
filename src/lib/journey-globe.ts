@@ -39,7 +39,8 @@ export type GlobeView = {
   /** Show the real pin of a milestone on top of its group, or none. */
   peek(pin: Pin | null): void;
   /** Turn and zoom to a pin. */
-  flyTo(pin: Pin): void;
+  /** Turn and zoom to a pin; `altitude` in Earth radii (default 0.35: the region around it). */
+  flyTo(pin: Pin, altitude?: number): void;
   /** Turn and zoom so these pins fill the view. */
   flyToAll(pins: Pin[]): void;
   /** Back to the whole globe, centred on the pins. */
@@ -583,9 +584,9 @@ export async function createGlobe(stage: HTMLElement, draw: (m: Mark) => HTMLEle
       peeked = p;
       regroup(true);
     },
-    flyTo(p) {
+    flyTo(p, altitude = 0.35) {
       fly(ms(1600));
-      g.pointOfView({ lat: p.lat, lng: p.lng, altitude: 0.35 }, ms(1600));
+      g.pointOfView({ lat: p.lat, lng: p.lng, altitude }, ms(1600));
     },
     flyToAll(list) {
       if (!list.length) return;

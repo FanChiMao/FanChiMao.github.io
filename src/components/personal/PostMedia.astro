@@ -29,8 +29,14 @@ interface Props {
   eager?: boolean;
   /** The first item is an optional AI illustration controlled by the Ajie page preference. */
   firstIsAi?: boolean;
+  /**
+   * Show every photo whole (letterboxed over a blurred copy of itself) instead of cropping it to the
+   * frame: for feeds that mix portrait and landscape shots. The copy uses the same srcset and sizes,
+   * so the browser reuses the same file.
+   */
+  whole?: boolean;
 }
-const { lang, media, ratio = '4 / 5', label, sizes = '(min-width: 900px) 560px, 100vw', eager = false, firstIsAi = false } = Astro.props;
+const { lang, media, ratio = '4 / 5', label, sizes = '(min-width: 900px) 560px, 100vw', eager = false, firstIsAi = false, whole = false } = Astro.props;
 const a11y = ui[lang].a11y;
 const pm = personalUi[lang].posts;
 const pick = (v: string | Record<Locale, string> | undefined) => (typeof v === 'string' ? v : v?.[lang]);
@@ -45,11 +51,12 @@ const items = await Promise.all(
 );
 ---
 
-<div class="pmedia" data-pmedia style={`--ratio: ${ratio}`}>
+<div class:list={['pmedia', { 'pmedia--whole': whole }]} data-pmedia style={`--ratio: ${ratio}`}>
   <ul class="pmedia__track" tabindex={items.length > 1 ? 0 : undefined} aria-label={label}>
     {
       items.map((m, i) => (
         <li class="pmedia__slide" data-ai-cover={firstIsAi && i === 0 ? '' : undefined} aria-label={items.length > 1 ? `${i + 1} / ${items.length}` : undefined}>
+          {m.type === 'image' && whole && <Photo class="pmedia__fill" src={m.src} alt="" aria-hidden="true" widths={[480, 800, 1200]} {sizes} quality={80} loading="lazy" />}
           {m.type === 'image' && <Photo class:list={{ 'pmedia__contain': m.fit === 'contain' }} src={m.src} alt={m.alt} widths={[480, 800, 1200]} {sizes} quality={80} loading={eager && i === 0 ? 'eager' : 'lazy'} />}
           {m.type === 'video' &&
             (m.loop ? (
@@ -277,6 +284,7 @@ const items = await Promise.all(
   }
   .pmedia__slide {
     position: relative;
+    overflow: hidden;
     flex: 0 0 100%;
     aspect-ratio: var(--ratio, 4 / 5);
     scroll-snap-align: start;
@@ -331,6 +339,18 @@ const items = await Promise.all(
     .pmedia__slide[data-state='loading'] > .pmedia__spin {
       animation-duration: 2.4s;
     }
+  }
+  /* Whole photos: the picture fits inside the frame, a soft blurred copy fills the rest. */
+  .pmedia--whole .pmedia__slide > img:not(.pmedia__fill, .pmedia__poster) {
+    position: relative;
+    object-fit: contain;
+  }
+  .pmedia__slide > img.pmedia__fill {
+    position: absolute;
+    inset: 0;
+    object-fit: cover;
+    filter: blur(20px) saturate(1.15) brightness(0.72);
+    scale: 1.15;
   }
   .pmedia__slide > img.pmedia__contain {
     object-fit: contain;
