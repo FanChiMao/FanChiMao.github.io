@@ -30,9 +30,9 @@ interface Props {
   /** The first item is an optional AI illustration controlled by the Ajie page preference. */
   firstIsAi?: boolean;
   /**
-   * Show every photo whole (letterboxed over a blurred copy of itself) instead of cropping it to the
-   * frame: for feeds that mix portrait and landscape shots. The copy uses the same srcset and sizes,
-   * so the browser reuses the same file.
+   * Show every photo and clip whole (letterboxed over a blurred copy of itself, or of the clip's
+   * poster) instead of cropping it to the frame: for feeds that mix portrait and landscape shots.
+   * The copy is the same file (same srcset and sizes, or the poster URL), so nothing more downloads.
    */
   whole?: boolean;
 }
@@ -58,6 +58,7 @@ const items = await Promise.all(
         <li class="pmedia__slide" data-ai-cover={firstIsAi && i === 0 ? '' : undefined} aria-label={items.length > 1 ? `${i + 1} / ${items.length}` : undefined}>
           {m.type === 'image' && whole && <Photo class="pmedia__fill" src={m.src} alt="" aria-hidden="true" widths={[480, 800, 1200]} {sizes} quality={80} loading="lazy" />}
           {m.type === 'image' && <Photo class:list={{ 'pmedia__contain': m.fit === 'contain' }} src={m.src} alt={m.alt} widths={[480, 800, 1200]} {sizes} quality={80} loading={eager && i === 0 ? 'eager' : 'lazy'} />}
+          {m.type === 'video' && whole && m.posterSrc && <img class="pmedia__fill" src={m.posterSrc} alt="" aria-hidden="true" loading="lazy" decoding="async" />}
           {m.type === 'video' &&
             (m.loop ? (
               <>
@@ -340,9 +341,13 @@ const items = await Promise.all(
       animation-duration: 2.4s;
     }
   }
-  /* Whole photos: the picture fits inside the frame, a soft blurred copy fills the rest. */
-  .pmedia--whole .pmedia__slide > img:not(.pmedia__fill, .pmedia__poster) {
+  /* Whole photos and clips: the picture fits inside the frame, a soft blurred copy (of the photo,
+     or of the clip's poster) fills the rest. */
+  .pmedia--whole .pmedia__slide > :is(img, video):not(.pmedia__fill, .pmedia__poster) {
     position: relative;
+    object-fit: contain;
+  }
+  .pmedia--whole .pmedia__slide > .pmedia__poster {
     object-fit: contain;
   }
   .pmedia__slide > img.pmedia__fill {
