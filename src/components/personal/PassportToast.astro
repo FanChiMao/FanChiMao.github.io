@@ -115,16 +115,30 @@ import { ACHIEVEMENTS } from '@/lib/passport';
       );
     };
     timer = setTimeout(hide, 5000);
-    // Hovering or focusing keeps it up; leaving lets it go.
+    // A mouse resting on it, or keyboard focus, keeps it up; leaving lets it go. Touch never holds
+    // it: after a tap (or a swipe across it) phones keep :hover and focus on the element until
+    // something else is touched, which would pin the toast on screen.
+    let hovered = false;
     const pause = () => clearTimeout(timer);
     const resume = () => {
       clearTimeout(timer);
-      if (!done && !link.matches(':hover, :focus-within')) timer = setTimeout(hide, 1500);
+      if (!done && !hovered && !link.matches(':focus-visible')) timer = setTimeout(hide, 1500);
     };
-    link.addEventListener('pointerenter', pause);
-    link.addEventListener('pointerleave', resume);
-    link.addEventListener('focusin', pause);
+    link.addEventListener('pointerenter', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      hovered = true;
+      pause();
+    });
+    link.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      hovered = false;
+      resume();
+    });
+    link.addEventListener('focusin', () => link.matches(':focus-visible') && pause());
     link.addEventListener('focusout', resume);
+    // Opening the logbook from it: this toast has done its job (it would otherwise ride along to
+    // the next page, which the client-side router swaps in under it).
+    link.addEventListener('click', hide);
     next();
   }
 
@@ -222,6 +236,18 @@ import { ACHIEVEMENTS } from '@/lib/passport';
     --pt-dim: #566a80;
     --pt-accent: #0b6f8c;
     --pt-line: rgb(11 111 140 / 0.3);
+  }
+  /* Narrow screens: up top under the nav, sliding down, clear of the music player in the bottom
+     right corner (collapsed or open). */
+  @media (max-width: 760px) {
+    .ptoast {
+      top: calc(var(--nav-h) + env(safe-area-inset-top) + 0.5rem);
+      bottom: auto;
+      max-height: calc(100dvh - var(--nav-h) - env(safe-area-inset-top) - 1.5rem);
+    }
+    .ptoast__card {
+      translate: 0 -14px;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .ptoast__card,
