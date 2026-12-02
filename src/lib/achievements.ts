@@ -41,8 +41,6 @@ export const ACHIEVEMENTS = [
   { id: 'cat-person', scope: 'personal', icon: 'cat', event: 'ajie-post' },
   /** Opened ten different posts of Ajie's. */
   { id: 'cat-whisperer', scope: 'personal', icon: 'paw-print', event: 'ajie-post', count: 10 },
-  /** Liked three of Ajie's posts. */
-  { id: 'ajie-fan', scope: 'personal', icon: 'heart-handshake', event: 'ajie-like', count: 3 },
   /** Looked at Ajie's posts as a grid, a timeline and a calendar. */
   { id: 'every-angle', scope: 'personal', icon: 'layers', event: 'ajie-view', need: ['grid', 'timeline', 'calendar'] },
   /** Swiped to the last photo of three long posts (four slides or more). */
@@ -63,6 +61,12 @@ export const ACHIEVEMENTS = [
   { id: 'explorer', scope: 'personal', icon: 'compass', event: 'visit', need: ['gallery', 'journey', 'companion', 'achievements'] },
   /** Switched the personal hero to both sunrise and moonlit night. */
   { id: 'tide-turner', scope: 'personal', icon: 'sun-moon', event: 'scene-theme', need: ['light', 'dark'] },
+  /**
+   * Played the background music. The ID is a leftover: this slot was "liked three of Ajie's posts"
+   * until December 2026, when nobody held it yet. Reusing it kept the stats Worker's ID list (and
+   * every browser's stored badges) valid without a Worker redeploy; do not rename it lightly.
+   */
+  { id: 'ajie-fan', scope: 'personal', icon: 'headphones', event: 'bgm-play' },
   /** Visited the personal world between midnight and 4 a.m. (visitor's local time). */
   { id: 'night-owl', scope: 'personal', icon: 'moon-star', event: 'night' },
   // ---- Anywhere

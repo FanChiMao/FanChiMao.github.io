@@ -69,6 +69,8 @@ const m = personalUi[lang].music;
 </aside>
 
 <script>
+  import { track } from '@/lib/passport';
+
   const KEY = 'bgm';
   type Saved = { t: number; playing: boolean; loop: boolean; open: boolean };
 
@@ -259,6 +261,8 @@ const m = personalUi[lang].music;
     });
 
     audio.addEventListener('play', sync);
+    // 52Hz Logbook: "Tuned In" (badge id 'ajie-fan', see lib/achievements.ts).
+    audio.addEventListener('play', () => track('bgm-play'));
     audio.addEventListener('pause', sync);
     audio.addEventListener('ended', sync);
     audio.addEventListener('loadedmetadata', paint);
