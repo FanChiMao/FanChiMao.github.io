@@ -26,5 +26,6 @@
     "code": "https://github.com/FanChiMao/CMFNet",
     "video": "8UCxeuP2A_Q"
   },
-  "media": "/media/papers/cmfnet.webp"
+  "media": "/media/papers/cmfnet.webp",
+  "lab": ["dehaze/cmfnet-dehaze", "derain/cmfnet-deraindrop", "deblur/cmfnet-deblur"]
 }

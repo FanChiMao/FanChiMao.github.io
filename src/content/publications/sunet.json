@@ -26,5 +26,6 @@
     "code": "https://github.com/FanChiMao/SUNet",
     "video": "XQsFxGaDTGk"
   },
-  "media": "/media/papers/sunet.webp"
+  "media": "/media/papers/sunet.webp",
+  "lab": ["denoise/sunet-awgn"]
 }

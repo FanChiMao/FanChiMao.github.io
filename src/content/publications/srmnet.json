@@ -25,5 +25,6 @@
     "code": "https://github.com/FanChiMao/SRMNet",
     "video": "uju2fSa44h4"
   },
-  "media": "/media/papers/srmnet.webp"
+  "media": "/media/papers/srmnet.webp",
+  "lab": ["denoise/srmnet-real"]
 }

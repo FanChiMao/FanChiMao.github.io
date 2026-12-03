@@ -1,0 +1,530 @@
+import type { Locale } from './ui';
+
+export type ToolKey = 'brighten' | 'dehaze' | 'denoise' | 'derain' | 'deblur' | 'retouch' | 'track';
+/** The tools whose models run in the page today. */
+export type RunKey = 'brighten' | 'dehaze' | 'denoise' | 'derain' | 'deblur' | 'retouch';
+/** Every model that runs; a tool can offer several. */
+export type ModelId = 'hwmnet-lol' | 'cmfnet-dehaze' | 'cmfnet-deraindrop' | 'srmnet-real' | 'srmnet-awgn' | 'sunet-awgn'
+  | 'cmfnet-deblur'
+  | 'thesis-lowlight'
+  | 'thesis-dehaze'
+  | 'thesis-denoise-real'
+  | 'thesis-denoise-gaussian'
+  | 'thesis-raindrop'
+  | 'thesis-rainstreak'
+  | 'thesis-deblur'
+  | 'thesis-retouch';
+
+interface LabUi {
+  meta: { title: string; description: string };
+  kicker: string;
+  title: string;
+  lead: string;
+  tools: Record<ToolKey, { name: string; desc: string }>;
+  poweredBy: string;
+  open: string;
+  before: string;
+  /** Shared workspace controls. */
+  work: {
+    tools: string;
+    model: string;
+    /** The model row's scroll arrows. */
+    prev: string;
+    next: string;
+    /** What a model learned, shown under its name. */
+    variants: { real: string; synthetic: string; raindrop: string; streak: string };
+    pick: string;
+    drop: string;
+    photo: string;
+    samples: string;
+    sample: string;
+    size: string;
+    sizes: { fast: string; balanced: string; detailed: string };
+    again: string;
+    save: string;
+    paper: string;
+    code: string;
+  };
+  /** Per tool that runs: the run button, the result label, the running message. */
+  runs: Record<RunKey, { run: string; after: string; running: string }>;
+  /** The vehicle tracking tool: a video (or the sample frames) in, cars boxed and numbered out. */
+  track: {
+    lead: string;
+    competition: string;
+    video: string;
+    pick: string;
+    drop: string;
+    sample: string;
+    sampleVideo: string;
+    /** The detector picker: label and what each model learned from. */
+    detector: string;
+    detTags: { contest: string; extra: string; zeroShot: string };
+    rate: string;
+    /** Frames sampled per second of video; {n} is the number. */
+    fps: string;
+    run: string;
+    again: string;
+    stop: string;
+    starting: string;
+    running: string;
+    play: string;
+    pause: string;
+    frame: string;
+    cars: string;
+    notVideo: string;
+    limit: string;
+    noCars: string;
+  };
+  /** Per model: one line on what it is and what it was trained on. */
+  models: Record<ModelId, string>;
+  /** Runtime messages, read by the page script. `{n}` placeholders are filled in there. */
+  status: {
+    cpu: string;
+    download: string;
+    prepare: string;
+    failed: string;
+    tooBig: string;
+    notImage: string;
+  };
+  chips: { local: string; private: string; open: string };
+  /** The "how it works" note for technical readers under the header. */
+  how: { summary: string; items: string[] };
+}
+
+const en: LabUi = {
+  meta: {
+    title: 'AI Lab',
+    description: 'Image restoration models from my research, running in your browser with WebGPU. Your photos never leave your device.',
+  },
+  kicker: '52Hz AI Lab',
+  title: 'AI Lab',
+  lead: 'Models and algorithms I designed or built, quantized into lightweight inference models that run on your own device.',
+  tools: {
+    brighten: { name: 'Photo Brightener', desc: 'Brightens photos taken in the dark and cleans up the noise that comes with them.' },
+    dehaze: { name: 'Dehaze', desc: 'Lifts haze and fog to bring back contrast and colour.' },
+    denoise: { name: 'Photo Denoiser', desc: 'Removes grain from noisy photos and keeps the detail.' },
+    derain: { name: 'Rain Removal', desc: 'Clears raindrops on the glass and rain streaks in the air.' },
+    deblur: { name: 'Deblur', desc: 'Sharpens photos smeared by camera shake or moving subjects.' },
+    retouch: { name: 'Auto Retouch', desc: 'Adjusts a photo’s color and contrast the way a photo editor would.' },
+    track: { name: 'Vehicle Tracking', desc: 'Finds every car in traffic-camera footage and keeps the same number on it from frame to frame.' },
+  },
+  poweredBy: 'Model',
+  open: 'Try it',
+  before: 'Input',
+  work: {
+    tools: 'Tools',
+    model: 'Model',
+    prev: 'Previous models',
+    next: 'More models',
+    variants: { real: 'Real noise', synthetic: 'Synthetic noise', raindrop: 'Raindrops', streak: 'Rain streaks' },
+    pick: 'Choose a photo',
+    drop: 'or drop one here',
+    photo: 'Photo',
+    samples: 'Samples',
+    sample: 'Intersection camera · 48 frames at 1 fps',
+    size: 'Resolution',
+    sizes: { fast: 'Fast', balanced: 'Balanced', detailed: 'Detailed' },
+    again: 'Run again',
+    save: 'Download',
+    paper: 'Paper',
+    code: 'Code',
+  },
+  runs: {
+    brighten: { run: 'Brighten', after: 'Brightened', running: 'Brightening… {n} s' },
+    dehaze: { run: 'Dehaze', after: 'Dehazed', running: 'Dehazing… {n} s' },
+    denoise: { run: 'Denoise', after: 'Denoised', running: 'Denoising… {n} s' },
+    derain: { run: 'Remove rain', after: 'Cleared', running: 'Removing rain… {n} s' },
+    deblur: { run: 'Deblur', after: 'Sharpened', running: 'Deblurring… {n} s' },
+    retouch: { run: 'Retouch', after: 'Retouched', running: 'Retouching… {n} s' },
+  },
+  track: {
+    lead: 'Built for low-frame-rate video, where cars jump between frames: a slimmed-down version of our team’s 2nd-place AI CUP 2024 tracker. YOLOv9-c finds the cars, OSNet matches them by look.',
+    competition: 'Competition',
+    video: 'Video',
+    pick: 'Choose a video',
+    drop: 'or drop one here',
+    sample: 'Sample: intersection camera, 48 frames at 1 fps',
+    sampleVideo: 'Highway traffic · 21 s video (Roboflow)',
+    detector: 'Detector',
+    detTags: { contest: 'Competition data', extra: '+ BDD100K, UA-DETRAC', zeroShot: 'Zero-shot' },
+    rate: 'Frames per second',
+    fps: '{n} fps',
+    run: 'Start tracking',
+    again: 'Track again',
+    stop: 'Stop',
+    starting: 'Getting the first frame…',
+    running: 'Tracking… frame {n} / {t}',
+    play: 'Play',
+    pause: 'Pause',
+    frame: 'Frame {n} / {t}',
+    cars: '{n} track IDs',
+    notVideo: 'This file is not a video the browser can play.',
+    limit: 'Only the first {n} s of the video are tracked.',
+    noCars: 'No cars found in this frame.',
+  },
+  models: {
+    'hwmnet-lol': 'HWMNet, my low-light enhancement network (ICIP 2022), trained on the LOL dataset.',
+    'cmfnet-dehaze': 'CMFNet, my multi-branch restoration network (ICIP 2023), in its version trained on O-HAZE outdoor haze.',
+    'cmfnet-deraindrop': 'CMFNet (ICIP 2023), in its version trained on DeRainDrop: photos taken through glass covered in raindrops.',
+    'srmnet-real': 'SRMNet, my real image denoising network (EUSIPCO 2022), trained on SIDD photos with real smartphone noise.',
+    'srmnet-awgn': 'SRMNet (EUSIPCO 2022), in its version trained on synthetic Gaussian noise (AWGN) added to clean photos.',
+    'sunet-awgn': 'SUNet, my Swin Transformer U-Net denoiser (ISCAS 2022), trained on synthetic Gaussian noise.',
+    'cmfnet-deblur': 'CMFNet (ICIP 2023), in its version trained on GoPro motion blur.',
+    'thesis-lowlight': 'SRMNet as in my master’s thesis (IEEE Taipei Section Best Dissertation Award 2022), trained on the LOL dataset.',
+    'thesis-dehaze': 'SRMNet as in my master’s thesis (IEEE Taipei Section Best Dissertation Award 2022), trained on NH-HAZE outdoor haze.',
+    'thesis-denoise-real': 'SRMNet as in my master’s thesis (IEEE Taipei Section Best Dissertation Award 2022), trained on SIDD smartphone noise.',
+    'thesis-denoise-gaussian': 'SRMNet as in my master’s thesis (IEEE Taipei Section Best Dissertation Award 2022), trained on DIV2K photos with synthetic Gaussian noise.',
+    'thesis-raindrop': 'SRMNet as in my master’s thesis (IEEE Taipei Section Best Dissertation Award 2022), trained on DeRainDrop.',
+    'thesis-rainstreak': 'SRMNet as in my master’s thesis (IEEE Taipei Section Best Dissertation Award 2022), trained on Rain13k rain streaks.',
+    'thesis-deblur': 'SRMNet as in my master’s thesis (IEEE Taipei Section Best Dissertation Award 2022), trained on GoPro motion blur.',
+    'thesis-retouch': 'SRMNet as in my master’s thesis (IEEE Taipei Section Best Dissertation Award 2022), trained on MIT-Adobe FiveK, photos retouched by professional editors.',
+  },
+  status: {
+    cpu: 'No WebGPU in this browser, so it runs on the processor, which is much slower.',
+    download: 'Downloading the model: {n} of {t} MB',
+    prepare: 'Preparing the model…',
+    failed: 'That did not work: {n}',
+    tooBig: 'Out of graphics memory. Try a lower resolution.',
+    notImage: 'That file is not an image this browser can open.',
+  },
+  chips: { local: 'Runs locally', private: 'Nothing uploaded', open: 'Open source' },
+  how: {
+    summary: "How it works",
+    items: [
+      "PyTorch models exported to ONNX and run by ONNX Runtime Web inside a Web Worker, so the page stays responsive.",
+      "With WebGPU the model runs on your graphics card. If the GPU supports shader-f16, weights and math are fp16 (reductions and softmax stay fp32 for accuracy); otherwise a copy with fp16 weights and fp32 math is used.",
+      "Without WebGPU it falls back to WebAssembly on the CPU, with that same fp16 weight, fp32 math copy.",
+      "Models download once from a CDN and stay in your browser's Cache Storage; your photos and videos never leave the device.",
+      "Models with a fixed input size (SUNet) process the photo in overlapping tiles blended back together; tracking runs detection, appearance features and Hungarian matching frame by frame.",
+    ],
+  },
+};
+
+const zhTw: LabUi = {
+  meta: {
+    title: 'AI 實驗室',
+    description: '我研究中的影像修復模型，透過 WebGPU 直接在你的瀏覽器裡執行，照片不會離開你的裝置。',
+  },
+  kicker: '52Hz AI Lab',
+  title: 'AI 實驗室',
+  lead: '我設計或開發的模型/演算法，量化成輕量推論模型，實際於您的地端設備推論。',
+  tools: {
+    brighten: { name: '暗光提亮', desc: '把在暗處拍的照片調亮，並一起清掉伴隨而來的雜訊。' },
+    dehaze: { name: '去霧', desc: '除去霧氣與霾，找回對比和色彩。' },
+    denoise: { name: '照片去噪', desc: '去除照片上的雜訊顆粒，同時保留細節。' },
+    derain: { name: '去雨', desc: '清掉玻璃上的雨滴，或空中的雨絲。' },
+    deblur: { name: '去模糊', desc: '修正手震或移動物體造成的模糊，讓照片變清楚。' },
+    retouch: { name: '自動修圖', desc: '像修圖師一樣，自動調整照片的色調和對比。' },
+    track: { name: '車輛追蹤', desc: '找出路口監視器畫面裡的每一台車，並在每一格畫面中標上同一個編號。' },
+  },
+  poweredBy: '模型',
+  open: '試用',
+  before: '原圖',
+  work: {
+    tools: '工具',
+    model: '模型',
+    prev: '前面的模型',
+    next: '更多模型',
+    variants: { real: '真實雜訊', synthetic: '合成雜訊', raindrop: '雨滴', streak: '雨絲' },
+    pick: '選擇照片',
+    drop: '或把照片拖曳到這裡',
+    photo: '照片',
+    samples: '範例',
+    sample: '路口監視器 · 每秒 1 格，共 48 格',
+    size: '解析度',
+    sizes: { fast: '快速', balanced: '平衡', detailed: '細緻' },
+    again: '再跑一次',
+    save: '下載',
+    paper: '論文',
+    code: '程式碼',
+  },
+  runs: {
+    brighten: { run: '開始提亮', after: '提亮後', running: '提亮中… {n} 秒' },
+    dehaze: { run: '開始去霧', after: '去霧後', running: '去霧中… {n} 秒' },
+    denoise: { run: '開始去噪', after: '去噪後', running: '去噪中… {n} 秒' },
+    derain: { run: '開始去雨', after: '去雨後', running: '去雨中… {n} 秒' },
+    deblur: { run: '開始去模糊', after: '去模糊後', running: '去模糊中… {n} 秒' },
+    retouch: { run: '開始修圖', after: '修圖後', running: '修圖中… {n} 秒' },
+  },
+  track: {
+    lead: '專為低幀率影片設計：每秒只有 1 格、車子在畫格之間跳得很遠時，仍靠外觀把同一台車接起來。這是我們團隊在 AI CUP 2024 拿下第 2 名的方案精簡版。',
+    competition: '比賽',
+    video: '影片',
+    pick: '選擇影片',
+    drop: '或把影片拖曳到這裡',
+    sample: '範例：路口監視器，每秒 1 格，共 48 格',
+    sampleVideo: '高速公路車流 · 21 秒影片（Roboflow）',
+    detector: '偵測模型',
+    detTags: { contest: '比賽資料', extra: '加 BDD100K、UA-DETRAC', zeroShot: '零樣本' },
+    rate: '取樣頻率',
+    fps: '每秒 {n} 格',
+    run: '開始追蹤',
+    again: '再追蹤一次',
+    stop: '停止',
+    starting: '讀取第一格畫面…',
+    running: '追蹤中… 第 {n} / {t} 格',
+    play: '播放',
+    pause: '暫停',
+    frame: '第 {n} / {t} 格',
+    cars: '共 {n} 個編號',
+    notVideo: '這個檔案不是瀏覽器能播放的影片。',
+    limit: '影片較長，只追蹤前 {n} 秒。',
+    noCars: '這一格沒有偵測到車。',
+  },
+  models: {
+    'hwmnet-lol': 'HWMNet 是我的低光影像增強網路（ICIP 2022），以 LOL 資料集訓練。',
+    'cmfnet-dehaze': 'CMFNet 是我的多分支影像修復網路（ICIP 2023），這個版本以 O-HAZE 戶外霧霾資料集訓練。',
+    'cmfnet-deraindrop': 'CMFNet（ICIP 2023）的另一個版本，以 DeRainDrop 資料集訓練，照片都是隔著沾了雨滴的玻璃拍的。',
+    'srmnet-real': 'SRMNet 是我的真實影像去噪網路（EUSIPCO 2022），以 SIDD 手機實拍雜訊資料集訓練。',
+    'srmnet-awgn': 'SRMNet（EUSIPCO 2022）的另一個版本，以加在乾淨照片上的合成高斯雜訊（AWGN）訓練。',
+    'sunet-awgn': 'SUNet 是我的 Swin Transformer U-Net 去噪網路（ISCAS 2022），以合成高斯雜訊訓練。',
+    'cmfnet-deblur': 'CMFNet（ICIP 2023）的去模糊版本，以 GoPro 動態模糊資料集訓練。',
+    'thesis-lowlight': '我碩士論文裡的 SRMNet（獲 2022 IEEE 台北分會最佳碩博士論文獎），以 LOL 資料集訓練。',
+    'thesis-dehaze': '我碩士論文裡的 SRMNet（獲 2022 IEEE 台北分會最佳碩博士論文獎），以 NH-HAZE 戶外霧霾資料集訓練。',
+    'thesis-denoise-real': '我碩士論文裡的 SRMNet（獲 2022 IEEE 台北分會最佳碩博士論文獎），以 SIDD 手機實拍雜訊資料集訓練。',
+    'thesis-denoise-gaussian': '我碩士論文裡的 SRMNet（獲 2022 IEEE 台北分會最佳碩博士論文獎），以加上合成高斯雜訊的 DIV2K 照片訓練。',
+    'thesis-raindrop': '我碩士論文裡的 SRMNet（獲 2022 IEEE 台北分會最佳碩博士論文獎），以 DeRainDrop 資料集訓練。',
+    'thesis-rainstreak': '我碩士論文裡的 SRMNet（獲 2022 IEEE 台北分會最佳碩博士論文獎），以 Rain13k 雨絲資料集訓練。',
+    'thesis-deblur': '我碩士論文裡的 SRMNet（獲 2022 IEEE 台北分會最佳碩博士論文獎），以 GoPro 動態模糊資料集訓練。',
+    'thesis-retouch': '我碩士論文裡的 SRMNet（獲 2022 IEEE 台北分會最佳碩博士論文獎），以 MIT-Adobe FiveK 專業修圖師修過的照片訓練。',
+  },
+  status: {
+    cpu: '這個瀏覽器不支援 WebGPU，會改用處理器執行，速度會慢很多。',
+    download: '正在下載模型：{n} / {t} MB',
+    prepare: '正在準備模型…',
+    failed: '執行失敗：{n}',
+    tooBig: '顯示卡記憶體不足，請改用較低的解析度。',
+    notImage: '這個檔案不是瀏覽器能開啟的圖片。',
+  },
+  chips: { local: '在本機執行', private: '不會上傳照片', open: '開放原始碼' },
+  how: {
+    summary: "技術原理",
+    items: [
+      "PyTorch 模型匯出成 ONNX，由 ONNX Runtime Web 在 Web Worker 中執行，推論時頁面不會卡住。",
+      "支援 WebGPU 時直接用你的顯示卡運算。GPU 支援 shader-f16 就以 fp16 權重與運算執行（加總與 softmax 保留 fp32 以維持精度），否則改用 fp16 儲存權重、fp32 運算的版本。",
+      "不支援 WebGPU 時改用 CPU 上的 WebAssembly，同樣載入 fp16 權重、fp32 運算的版本。",
+      "模型只從 CDN 下載一次，之後存在瀏覽器的 Cache Storage；照片與影片全程不會離開你的裝置。",
+      "輸入尺寸固定的模型（SUNet）會把照片切成互相重疊的小塊，處理後再融合；車輛追蹤則逐格執行偵測、外觀特徵擷取與匈牙利演算法配對。",
+    ],
+  },
+};
+
+const zhCn: LabUi = {
+  meta: {
+    title: 'AI 实验室',
+    description: '我研究中的图像修复模型，通过 WebGPU 直接在你的浏览器里运行，照片不会离开你的设备。',
+  },
+  kicker: '52Hz AI Lab',
+  title: 'AI 实验室',
+  lead: '我设计或开发的模型/算法，量化成轻量推理模型，实际在您的本地设备上推理。',
+  tools: {
+    brighten: { name: '暗光提亮', desc: '把在暗处拍的照片调亮，并一起清掉随之而来的噪点。' },
+    dehaze: { name: '去雾', desc: '除去雾气与霾，找回对比和色彩。' },
+    denoise: { name: '照片去噪', desc: '去除照片上的噪点颗粒，同时保留细节。' },
+    derain: { name: '去雨', desc: '清掉玻璃上的雨滴，或空中的雨丝。' },
+    deblur: { name: '去模糊', desc: '修正手抖或移动物体造成的模糊，让照片变清晰。' },
+    retouch: { name: '自动修图', desc: '像修图师一样，自动调整照片的色调和对比度。' },
+    track: { name: '车辆追踪', desc: '找出路口监控画面里的每一辆车，并在每一帧画面中标上同一个编号。' },
+  },
+  poweredBy: '模型',
+  open: '试用',
+  before: '原图',
+  work: {
+    tools: '工具',
+    model: '模型',
+    prev: '前面的模型',
+    next: '更多模型',
+    variants: { real: '真实噪声', synthetic: '合成噪声', raindrop: '雨滴', streak: '雨丝' },
+    pick: '选择照片',
+    drop: '或把照片拖到这里',
+    photo: '照片',
+    samples: '示例',
+    sample: '路口监控 · 每秒 1 帧，共 48 帧',
+    size: '分辨率',
+    sizes: { fast: '快速', balanced: '平衡', detailed: '精细' },
+    again: '再运行一次',
+    save: '下载',
+    paper: '论文',
+    code: '代码',
+  },
+  runs: {
+    brighten: { run: '开始提亮', after: '提亮后', running: '提亮中… {n} 秒' },
+    dehaze: { run: '开始去雾', after: '去雾后', running: '去雾中… {n} 秒' },
+    denoise: { run: '开始去噪', after: '去噪后', running: '去噪中… {n} 秒' },
+    derain: { run: '开始去雨', after: '去雨后', running: '去雨中… {n} 秒' },
+    deblur: { run: '开始去模糊', after: '去模糊后', running: '去模糊中… {n} 秒' },
+    retouch: { run: '开始修图', after: '修图后', running: '修图中… {n} 秒' },
+  },
+  track: {
+    lead: '专为低帧率视频设计：每秒只有 1 帧、车子在帧之间跳得很远时，仍靠外观把同一辆车接起来。这是我们团队在 AI CUP 2024 拿下第 2 名的方案精简版。',
+    competition: '比赛',
+    video: '视频',
+    pick: '选择视频',
+    drop: '或把视频拖到这里',
+    sample: '示例：路口监控，每秒 1 帧，共 48 帧',
+    sampleVideo: '高速公路车流 · 21 秒视频（Roboflow）',
+    detector: '检测模型',
+    detTags: { contest: '比赛数据', extra: '加 BDD100K、UA-DETRAC', zeroShot: '零样本' },
+    rate: '采样频率',
+    fps: '每秒 {n} 帧',
+    run: '开始追踪',
+    again: '再追踪一次',
+    stop: '停止',
+    starting: '读取第一帧画面…',
+    running: '追踪中… 第 {n} / {t} 帧',
+    play: '播放',
+    pause: '暂停',
+    frame: '第 {n} / {t} 帧',
+    cars: '共 {n} 个编号',
+    notVideo: '这个文件不是浏览器能播放的视频。',
+    limit: '视频较长，只追踪前 {n} 秒。',
+    noCars: '这一帧没有检测到车。',
+  },
+  models: {
+    'hwmnet-lol': 'HWMNet 是我的低光图像增强网络（ICIP 2022），以 LOL 数据集训练。',
+    'cmfnet-dehaze': 'CMFNet 是我的多分支图像修复网络（ICIP 2023），这个版本以 O-HAZE 户外雾霾数据集训练。',
+    'cmfnet-deraindrop': 'CMFNet（ICIP 2023）的另一个版本，以 DeRainDrop 数据集训练，照片都是隔着沾了雨滴的玻璃拍的。',
+    'srmnet-real': 'SRMNet 是我的真实图像去噪网络（EUSIPCO 2022），以 SIDD 手机实拍噪声数据集训练。',
+    'srmnet-awgn': 'SRMNet（EUSIPCO 2022）的另一个版本，以加在干净照片上的合成高斯噪声（AWGN）训练。',
+    'sunet-awgn': 'SUNet 是我的 Swin Transformer U-Net 去噪网络（ISCAS 2022），以合成高斯噪声训练。',
+    'cmfnet-deblur': 'CMFNet（ICIP 2023）的去模糊版本，以 GoPro 动态模糊数据集训练。',
+    'thesis-lowlight': '我硕士论文里的 SRMNet（获 2022 IEEE 台北分会最佳硕博士论文奖），以 LOL 数据集训练。',
+    'thesis-dehaze': '我硕士论文里的 SRMNet（获 2022 IEEE 台北分会最佳硕博士论文奖），以 NH-HAZE 户外雾霾数据集训练。',
+    'thesis-denoise-real': '我硕士论文里的 SRMNet（获 2022 IEEE 台北分会最佳硕博士论文奖），以 SIDD 手机实拍噪声数据集训练。',
+    'thesis-denoise-gaussian': '我硕士论文里的 SRMNet（获 2022 IEEE 台北分会最佳硕博士论文奖），以加上合成高斯噪声的 DIV2K 照片训练。',
+    'thesis-raindrop': '我硕士论文里的 SRMNet（获 2022 IEEE 台北分会最佳硕博士论文奖），以 DeRainDrop 数据集训练。',
+    'thesis-rainstreak': '我硕士论文里的 SRMNet（获 2022 IEEE 台北分会最佳硕博士论文奖），以 Rain13k 雨丝数据集训练。',
+    'thesis-deblur': '我硕士论文里的 SRMNet（获 2022 IEEE 台北分会最佳硕博士论文奖），以 GoPro 动态模糊数据集训练。',
+    'thesis-retouch': '我硕士论文里的 SRMNet（获 2022 IEEE 台北分会最佳硕博士论文奖），以 MIT-Adobe FiveK 专业修图师修过的照片训练。',
+  },
+  status: {
+    cpu: '这个浏览器不支持 WebGPU，会改用处理器运行，速度会慢很多。',
+    download: '正在下载模型：{n} / {t} MB',
+    prepare: '正在准备模型…',
+    failed: '运行失败：{n}',
+    tooBig: '显卡内存不足，请改用较低的分辨率。',
+    notImage: '这个文件不是浏览器能打开的图片。',
+  },
+  chips: { local: '在本机运行', private: '不会上传照片', open: '开源' },
+  how: {
+    summary: "技术原理",
+    items: [
+      "PyTorch 模型导出为 ONNX，由 ONNX Runtime Web 在 Web Worker 中运行，推理时页面不会卡顿。",
+      "支持 WebGPU 时直接用你的显卡运算。GPU 支持 shader-f16 就以 fp16 权重与运算执行（求和与 softmax 保留 fp32 以维持精度），否则改用 fp16 存储权重、fp32 运算的版本。",
+      "不支持 WebGPU 时改用 CPU 上的 WebAssembly，同样加载 fp16 权重、fp32 运算的版本。",
+      "模型只从 CDN 下载一次，之后存在浏览器的 Cache Storage；照片与视频全程不会离开你的设备。",
+      "输入尺寸固定的模型（SUNet）会把照片切成互相重叠的小块，处理后再融合；车辆追踪则逐帧执行检测、外观特征提取与匈牙利算法匹配。",
+    ],
+  },
+};
+
+const ja: LabUi = {
+  meta: {
+    title: 'AI ラボ',
+    description: '研究で作った画像復元モデルを、WebGPU でブラウザの中だけで動かします。写真が端末の外に出ることはありません。',
+  },
+  kicker: '52Hz AI Lab',
+  title: 'AI ラボ',
+  lead: '私が設計・開発したモデルやアルゴリズムを軽量な推論モデルに量子化し、お使いの端末上で実際に推論します。',
+  tools: {
+    brighten: { name: '暗所補正', desc: '暗い場所で撮った写真を明るくし、一緒に出るノイズも取り除きます。' },
+    dehaze: { name: '霧除去', desc: '霧やかすみを取り除き、コントラストと色を取り戻します。' },
+    denoise: { name: 'ノイズ除去', desc: '写真のざらつきを取り除き、細部は残します。' },
+    derain: { name: '雨除去', desc: 'ガラスについた雨粒や、降っている雨筋を取り除きます。' },
+    deblur: { name: 'ブレ除去', desc: '手ぶれや被写体の動きでぼやけた写真をくっきりさせます。' },
+    retouch: { name: '自動レタッチ', desc: 'レタッチャーのように、写真の色味とコントラストを自動で整えます。' },
+    track: { name: '車両追跡', desc: '交差点カメラの映像から車をすべて見つけ、フレームをまたいで同じ番号を付け続けます。' },
+  },
+  poweredBy: 'モデル',
+  open: '試す',
+  before: '元画像',
+  work: {
+    tools: 'ツール',
+    model: 'モデル',
+    prev: '前のモデル',
+    next: 'ほかのモデル',
+    variants: { real: '実ノイズ', synthetic: '合成ノイズ', raindrop: '雨粒', streak: '雨筋' },
+    pick: '写真を選ぶ',
+    drop: 'またはここにドロップ',
+    photo: '写真',
+    samples: 'サンプル',
+    sample: '交差点カメラ · 毎秒 1 枚、48 フレーム',
+    size: '解像度',
+    sizes: { fast: '高速', balanced: '標準', detailed: '高精細' },
+    again: 'もう一度',
+    save: 'ダウンロード',
+    paper: '論文',
+    code: 'コード',
+  },
+  runs: {
+    brighten: { run: '明るくする', after: '補正後', running: '処理中… {n} 秒' },
+    dehaze: { run: '霧を除去', after: '除去後', running: '霧を除去中… {n} 秒' },
+    denoise: { run: 'ノイズを除去', after: '除去後', running: 'ノイズを除去中… {n} 秒' },
+    derain: { run: '雨を除去', after: '除去後', running: '雨を除去中… {n} 秒' },
+    deblur: { run: 'ブレを除去', after: '除去後', running: 'ブレを除去中… {n} 秒' },
+    retouch: { run: 'レタッチ', after: 'レタッチ後', running: 'レタッチ中… {n} 秒' },
+  },
+  track: {
+    lead: '低フレームレート向け：毎秒 1 枚で車がフレーム間で大きく動いても、見た目で同じ車をつなぎます。AI CUP 2024 で 2 位になったチーム手法の軽量版です。',
+    competition: 'コンペ',
+    video: '動画',
+    pick: '動画を選ぶ',
+    drop: 'またはここにドロップ',
+    sample: 'サンプル：交差点カメラ、毎秒 1 枚、48 フレーム',
+    sampleVideo: '高速道路の車列 · 21 秒の動画（Roboflow）',
+    detector: '検出モデル',
+    detTags: { contest: 'コンペのデータ', extra: 'BDD100K・UA-DETRAC 追加', zeroShot: 'ゼロショット' },
+    rate: 'サンプリング',
+    fps: '毎秒 {n} 枚',
+    run: '追跡を開始',
+    again: 'もう一度追跡',
+    stop: '停止',
+    starting: '最初のフレームを読み込み中…',
+    running: '追跡中… {n} / {t} フレーム',
+    play: '再生',
+    pause: '一時停止',
+    frame: '{n} / {t} フレーム',
+    cars: 'ID {n} 個',
+    notVideo: 'このファイルはブラウザで再生できる動画ではありません。',
+    limit: '動画が長いため、最初の {n} 秒だけ追跡します。',
+    noCars: 'このフレームでは車が見つかりませんでした。',
+  },
+  models: {
+    'hwmnet-lol': 'HWMNet は私が開発した低照度画像補正ネットワークです（ICIP 2022、LOL データセットで学習）。',
+    'cmfnet-dehaze': 'CMFNet は私のマルチブランチ画像復元ネットワークです（ICIP 2023、屋外の霧データセット O-HAZE で学習）。',
+    'cmfnet-deraindrop': 'CMFNet（ICIP 2023）を、雨粒のついたガラス越しに撮った写真のデータセット DeRainDrop で学習したものです。',
+    'srmnet-real': 'SRMNet は私の実画像ノイズ除去ネットワークです（EUSIPCO 2022、スマートフォンの実ノイズを集めた SIDD で学習）。',
+    'srmnet-awgn': 'SRMNet（EUSIPCO 2022）を、きれいな写真に加えた合成ガウスノイズ（AWGN）で学習したものです。',
+    'sunet-awgn': 'SUNet は私の Swin Transformer U-Net によるノイズ除去ネットワークです（ISCAS 2022、合成ガウスノイズで学習）。',
+    'cmfnet-deblur': 'CMFNet（ICIP 2023）を GoPro のモーションブラーデータセットで学習したものです。',
+    'thesis-lowlight': '修士論文の SRMNet です（2022 IEEE Taipei Section 最優秀修士・博士論文賞）。LOL データセットで学習しています。',
+    'thesis-dehaze': '修士論文の SRMNet です（2022 IEEE Taipei Section 最優秀修士・博士論文賞）。屋外の霧データセット NH-HAZE で学習しています。',
+    'thesis-denoise-real': '修士論文の SRMNet です（2022 IEEE Taipei Section 最優秀修士・博士論文賞）。スマートフォンの実ノイズを集めた SIDD で学習しています。',
+    'thesis-denoise-gaussian': '修士論文の SRMNet です（2022 IEEE Taipei Section 最優秀修士・博士論文賞）。合成ガウスノイズを加えた DIV2K の写真で学習しています。',
+    'thesis-raindrop': '修士論文の SRMNet です（2022 IEEE Taipei Section 最優秀修士・博士論文賞）。DeRainDrop で学習しています。',
+    'thesis-rainstreak': '修士論文の SRMNet です（2022 IEEE Taipei Section 最優秀修士・博士論文賞）。雨筋のデータセット Rain13k で学習しています。',
+    'thesis-deblur': '修士論文の SRMNet です（2022 IEEE Taipei Section 最優秀修士・博士論文賞）。GoPro のモーションブラーデータセットで学習しています。',
+    'thesis-retouch': '修士論文の SRMNet です（2022 IEEE Taipei Section 最優秀修士・博士論文賞）。プロがレタッチした写真集 MIT-Adobe FiveK で学習しています。',
+  },
+  status: {
+    cpu: 'このブラウザは WebGPU に対応していないため、CPU で実行します。時間がかなりかかります。',
+    download: 'モデルをダウンロード中：{n} / {t} MB',
+    prepare: 'モデルを準備中…',
+    failed: 'うまくいきませんでした：{n}',
+    tooBig: 'グラフィックスメモリが足りません。解像度を下げてください。',
+    notImage: 'このファイルはブラウザで開ける画像ではありません。',
+  },
+  chips: { local: 'ローカルで実行', private: 'アップロードなし', open: 'オープンソース' },
+  how: {
+    summary: "技術的なしくみ",
+    items: [
+      "PyTorch モデルを ONNX に書き出し、ONNX Runtime Web が Web Worker 内で実行するため、推論中もページは固まりません。",
+      "WebGPU 対応環境ではグラフィックカードで計算します。GPU が shader-f16 に対応していれば重みと演算を fp16 で行い（総和や softmax は精度のため fp32）、非対応なら重みは fp16、演算は fp32 の版を使います。",
+      "WebGPU 非対応の場合は CPU 上の WebAssembly に切り替え、同じく重み fp16、演算 fp32 の版を使います。",
+      "モデルは CDN から一度だけダウンロードされ、ブラウザの Cache Storage に保存されます。写真や動画が端末の外に出ることはありません。",
+      "入力サイズが固定のモデル（SUNet）は写真を重なり合うタイルに分けて処理し、つなぎ合わせます。車両追跡ではフレームごとに検出、外観特徴の抽出、ハンガリアン法による対応付けを行います。",
+    ],
+  },
+};
+
+export const labUi: Record<Locale, LabUi> = { en, 'zh-tw': zhTw, 'zh-cn': zhCn, ja };

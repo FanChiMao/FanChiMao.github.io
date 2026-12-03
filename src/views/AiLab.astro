@@ -1,0 +1,2169 @@
+---
+/**
+ * /ailab/: tools built on models I designed, run in the reader's browser (ONNX Runtime Web).
+ * Image restoration tools share one panel; vehicle tracking (video in) has its own.
+ */
+import { getImage, Image } from 'astro:assets';
+import { Icon } from 'astro-icon/components';
+import Base from '@/layouts/Base.astro';
+import Nav from '@/components/Nav.astro';
+import Footer from '@/components/Footer.astro';
+import { asset } from '@/lib/assets';
+import { labUi, type ModelId, type RunKey, type ToolKey } from '@/i18n/lab';
+import { localePath, ui, type Locale } from '@/i18n/ui';
+import { formatStars, starsFor } from '@/lib/github';
+
+interface Props {
+  lang: Locale;
+}
+const { lang } = Astro.props;
+const t = labUi[lang];
+const starLabel = ui[lang].github.stars;
+
+type Thumb = { before: string; after?: string };
+const tools: { key: ToolKey; model: string; icon: string; thumb: Thumb }[] = [
+  { key: 'brighten', model: 'HWMNet', icon: 'lucide:sun-medium', thumb: { before: 'restoration/LL_1_LL.png', after: 'restoration/LL_1_result.png' } },
+  { key: 'dehaze', model: 'CMFNet', icon: 'lucide:cloud-fog', thumb: { before: 'restoration/DH_1_haze.png', after: 'restoration/DH_1_result.png' } },
+  { key: 'denoise', model: 'SRMNet · SUNet', icon: 'lucide:aperture', thumb: { before: 'restoration/DN_3_noisy.png', after: 'restoration/DN_3_result.png' } },
+  { key: 'derain', model: 'CMFNet', icon: 'lucide:cloud-rain', thumb: { before: 'restoration/DRD_1_rain.png', after: 'restoration/DRD_1_result.png' } },
+  { key: 'deblur', model: 'CMFNet', icon: 'lucide:move', thumb: { before: 'restoration/DB_1_blur.png', after: 'restoration/DB_1_result.png' } },
+  { key: 'retouch', model: 'SRMNet-thesis', icon: 'lucide:palette', thumb: { before: 'lab/retouch-card-before.jpg', after: 'lab/retouch-card-after.jpg' } },
+  { key: 'track', model: 'YOLOv9-c · YOLOv8-x · YOLO-World v2', icon: 'lucide:car', thumb: { before: 'lab/track-card-before.jpg', after: 'lab/track-card-after.jpg' } },
+];
+
+// The tools that run, each with one or more models. A model is on R2 as <file>-fp16.onnx and <file>-w16.onnx.
+const paperLinks = {
+  hwmnet: { paper: 'https://ieeexplore.ieee.org/document/9897503', code: 'https://github.com/FanChiMao/HWMNet' },
+  cmfnet: { paper: 'https://ieeexplore.ieee.org/document/10222907', code: 'https://github.com/FanChiMao/CMFNet' },
+  srmnet: { paper: 'https://ieeexplore.ieee.org/document/9909521', code: 'https://github.com/FanChiMao/SRMNet' },
+  sunet: { paper: 'https://ieeexplore.ieee.org/document/9937486', code: 'https://github.com/FanChiMao/SUNet' },
+  thesis: { paper: 'https://hdl.handle.net/11296/a96tae', code: 'https://github.com/FanChiMao/SRMNet-thesis' },
+};
+type ModelDef = {
+  id: ModelId;
+  name: string;
+  file: string;
+  /** Height and width must be multiples of this. */
+  mul: number;
+  /** Fixed input size: the photo runs as overlapping tiles of this size. */
+  tile?: number;
+  /** What it learned, when a tool offers more than one kind (noise, rain). */
+  variant?: 'real' | 'synthetic' | 'raindrop' | 'streak';
+  links: { paper: string; code: string };
+};
+const runDefs: {
+  key: RunKey;
+  icon: string;
+  suffix: string;
+  samples: string[];
+  /** Serve the samples as PNG: JPEG blocks would change the very noise a denoiser is shown. */
+  lossless?: boolean;
+  models: ModelDef[];
+}[] = [
+  {
+    key: 'brighten',
+    icon: 'lucide:sun-medium',
+    suffix: 'brightened',
+    // A LOL test image, and two LOL scenes darkened with a little sensor noise.
+    samples: ['lab/brighten-1.png', 'lab/brighten-2.png', 'lab/brighten-3.png'],
+    models: [
+      { id: 'hwmnet-lol', name: 'HWMNet', file: 'hwmnet-lol-v1', mul: 16, links: paperLinks.hwmnet },
+      { id: 'thesis-lowlight', name: 'SRMNet-thesis', file: 'srmnet-thesis-lowlight-v1', mul: 16, links: paperLinks.thesis },
+    ],
+  },
+  {
+    key: 'dehaze',
+    icon: 'lucide:cloud-fog',
+    suffix: 'dehazed',
+    // O-HAZE and DeRainDrop test images, from the CMFNet repo's demo samples.
+    samples: ['lab/dehaze-1.jpg', 'lab/dehaze-2.jpg', 'lab/dehaze-3.jpg'],
+    models: [
+      { id: 'cmfnet-dehaze', name: 'CMFNet', file: 'cmfnet-dehaze-v1', mul: 8, links: paperLinks.cmfnet },
+      { id: 'thesis-dehaze', name: 'SRMNet-thesis', file: 'srmnet-thesis-dehaze-v1', mul: 16, links: paperLinks.thesis },
+    ],
+  },
+  {
+    key: 'denoise',
+    icon: 'lucide:aperture',
+    suffix: 'denoised',
+    // Two LOL scenes with simulated camera noise (shot, read and colour noise), and a Kodak24 image with Gaussian noise.
+    samples: ['lab/denoise-1.png', 'lab/denoise-2.png', 'lab/denoise-3.png'],
+    lossless: true,
+    models: [
+      { id: 'srmnet-real', name: 'SRMNet', file: 'srmnet-real-v1', mul: 16, variant: 'real', links: paperLinks.srmnet },
+      { id: 'srmnet-awgn', name: 'SRMNet', file: 'srmnet-awgn-v1', mul: 16, variant: 'synthetic', links: paperLinks.srmnet },
+      { id: 'sunet-awgn', name: 'SUNet', file: 'sunet-awgn-v1', mul: 1, tile: 256, variant: 'synthetic', links: paperLinks.sunet },
+      { id: 'thesis-denoise-real', name: 'SRMNet-thesis', file: 'srmnet-thesis-denoise-real-v1', mul: 16, variant: 'real', links: paperLinks.thesis },
+      { id: 'thesis-denoise-gaussian', name: 'SRMNet-thesis', file: 'srmnet-thesis-denoise-gaussian-v1', mul: 16, variant: 'synthetic', links: paperLinks.thesis },
+    ],
+  },
+  {
+    key: 'derain',
+    icon: 'lucide:cloud-rain',
+    suffix: 'derained',
+    // Two DeRainDrop test images (CMFNet demo samples) and a rain-streak image (thesis demo sample).
+    samples: ['lab/derain-1.jpg', 'lab/derain-2.jpg', 'lab/derain-3.jpg'],
+    models: [
+      { id: 'cmfnet-deraindrop', name: 'CMFNet', file: 'cmfnet-deraindrop-v1', mul: 8, variant: 'raindrop', links: paperLinks.cmfnet },
+      { id: 'thesis-raindrop', name: 'SRMNet-thesis', file: 'srmnet-thesis-raindrop-v1', mul: 16, variant: 'raindrop', links: paperLinks.thesis },
+      { id: 'thesis-rainstreak', name: 'SRMNet-thesis', file: 'srmnet-thesis-rainstreak-v1', mul: 16, variant: 'streak', links: paperLinks.thesis },
+    ],
+  },
+  {
+    key: 'deblur',
+    icon: 'lucide:move',
+    suffix: 'deblurred',
+    // GoPro test frames, from the CMFNet repo's demo samples.
+    samples: ['lab/deblur-1.jpg', 'lab/deblur-2.jpg', 'lab/deblur-3.jpg'],
+    models: [
+      { id: 'cmfnet-deblur', name: 'CMFNet', file: 'cmfnet-deblur-v1', mul: 8, links: paperLinks.cmfnet },
+      { id: 'thesis-deblur', name: 'SRMNet-thesis', file: 'srmnet-thesis-deblur-v1', mul: 16, links: paperLinks.thesis },
+    ],
+  },
+  {
+    key: 'retouch',
+    icon: 'lucide:palette',
+    suffix: 'retouched',
+    // The thesis repo's own retouching demo photos.
+    samples: ['lab/retouch-1.jpg', 'lab/retouch-2.jpg'],
+    models: [{ id: 'thesis-retouch', name: 'SRMNet-thesis', file: 'srmnet-thesis-retouch-v1', mul: 16, links: paperLinks.thesis }],
+  },
+];
+// GitHub stars of each model's repo, so visitors can see which one people use most.
+const stars: Record<string, number | undefined> = Object.fromEntries(
+  await Promise.all(Object.values(paperLinks).map(async (l) => [l.code, await starsFor(l.code)] as const)),
+);
+const runs = await Promise.all(
+  runDefs.map(async (r) => ({
+    ...r,
+    images: await Promise.all(
+      r.samples.map(async (f) => {
+        const src = asset(f);
+        const full = await getImage({ src, width: Math.min(src.width, 1280), ...(r.lossless ? { format: 'png' } : { format: 'jpg', quality: 92 }) });
+        const thumb = await getImage({ src, width: 160, format: 'webp', quality: 70 });
+        return { full: full.src, thumb: thumb.src };
+      }),
+    ),
+  })),
+);
+const MODELS = 'https://media.52hzfan.com/models/';
+
+// Vehicle tracking (AI CUP 2024): the team's detector and ReID models, the repo's own demo frames.
+const trackLinks = {
+  code: 'https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking',
+  competition: 'https://tbrain.trendmicro.com.tw/Competitions/Details/33',
+};
+const trackStars = await starsFor(trackLinks.code);
+const trackFrames = await Promise.all(
+  Array.from({ length: 48 }, async (_, i) => (await getImage({ src: asset(`lab/track/${String(i + 1).padStart(2, '0')}.jpg`), format: 'jpg', quality: 85 })).src),
+);
+const thumbOf = async (f: string) => (await getImage({ src: asset(f), width: 160, format: 'webp', quality: 70 })).src;
+// Two samples: the competition's own 1 fps frames, and a short highway clip (Roboflow's example video, 960 px).
+const trackSamples = [
+  { kind: 'frames' as const, frames: trackFrames, thumb: await thumbOf('lab/track/01.jpg'), caption: t.track.sample },
+  { kind: 'video' as const, url: '/lab/vehicles.mp4', thumb: await thumbOf('lab/track-vehicles.jpg'), caption: t.track.sampleVideo },
+];
+// The team's detectors, any one at a time (the competition entry fused all of them). `mb`: the fp16 download.
+const detectors = [
+  { id: 'yolov9c', name: 'YOLOv9-c', tag: 'contest', file: 'aicup2024-car-yolov9c-v1', score: 0.25, mb: 54 },
+  { id: 'yolov8x', name: 'YOLOv8-x', tag: 'extra', file: 'aicup2024-car-yolov8x-finetune-v1', score: 0.5, mb: 130 },
+  { id: 'world', name: 'YOLO-World v2', tag: 'zeroShot', file: 'aicup2024-car-yolov8x-world-v1', score: 0.5, mb: 139 },
+] as const;
+const trackConfig = {
+  detectors: Object.fromEntries(
+    detectors.map((d) => [d.id, { fp16: `${MODELS}${d.file}-fp16.onnx`, w16: `${MODELS}${d.file}-w16.onnx`, score: d.score }]),
+  ),
+  reid: { fp16: `${MODELS}aicup2024-car-osnet-v1-fp16.onnx`, w16: `${MODELS}aicup2024-car-osnet-v1-w16.onnx` },
+  samples: trackSamples.map(({ caption: _, thumb: __, ...s }) => s),
+  side: 960,
+  maxSeconds: 120,
+  playFps: 3,
+  text: t.track,
+  status: t.status,
+};
+const fpsChoices = [1, 2, 4];
+
+const ready = new Set<ToolKey>([...runs.map((r) => r.key), 'track']);
+// What the page script needs per tool; its first model is the default.
+const config = Object.fromEntries(
+  runs.map((r) => [
+    r.key,
+    {
+      suffix: r.suffix,
+      ...t.runs[r.key],
+      models: Object.fromEntries(
+        r.models.map((m) => [m.id, { mul: m.mul, tile: m.tile, fp16: `${MODELS}${m.file}-fp16.onnx`, w16: `${MODELS}${m.file}-w16.onnx` }]),
+      ),
+    },
+  ]),
+);
+
+const sizes = [
+  { key: 'fast', px: 512 },
+  { key: 'balanced', px: 768 },
+  { key: 'detailed', px: 1024 },
+] as const;
+
+// schema.org: the page, and the tools that run, tied to the Person on the home page.
+const origin = Astro.site!.origin;
+const pageUrl = new URL(localePath(lang, '/ailab/'), Astro.site).href;
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'CollectionPage',
+      '@id': `${pageUrl}#page`,
+      url: pageUrl,
+      name: `${t.title} · Chi-Mao Fan`,
+      description: t.meta.description,
+      inLanguage: lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : lang === 'zh-tw' ? 'zh-TW' : 'zh-CN',
+      isPartOf: { '@id': `${origin}/#website` },
+      author: { '@id': `${origin}/#person` },
+      hasPart: [...runs.map((r) => ({ '@id': `${pageUrl}#${r.key}` })), { '@id': `${pageUrl}#track` }],
+    },
+    ...runs.map((r) => ({
+      '@type': 'WebApplication',
+      '@id': `${pageUrl}#${r.key}`,
+      name: t.tools[r.key].name,
+      description: t.tools[r.key].desc,
+      url: `${pageUrl}#${r.key}`,
+      applicationCategory: 'MultimediaApplication',
+      operatingSystem: 'Any (web browser with WebGPU)',
+      browserRequirements: 'WebGPU recommended; WebAssembly fallback',
+      offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+      author: { '@id': `${origin}/#person` },
+      isBasedOn: r.models.flatMap((m) => [m.links.paper, m.links.code]),
+    })),
+    {
+      '@type': 'WebApplication',
+      '@id': `${pageUrl}#track`,
+      name: t.tools.track.name,
+      description: t.tools.track.desc,
+      url: `${pageUrl}#track`,
+      applicationCategory: 'MultimediaApplication',
+      operatingSystem: 'Any (web browser with WebGPU)',
+      browserRequirements: 'WebGPU recommended; WebAssembly fallback',
+      offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+      author: { '@id': `${origin}/#person` },
+      isBasedOn: [trackLinks.code, trackLinks.competition],
+    },
+  ],
+};
+---
+
+<Base {lang} path="/ailab/" title={t.meta.title} description={t.meta.description}>
+  <script slot="head" type="application/ld+json" is:inline set:html={JSON.stringify(jsonLd)} />
+  <Nav {lang} path="/ailab/" />
+  <main id="main" class="lab">
+    <header class="lab__head container">
+      <p class="lab__kicker">{t.kicker}</p>
+      <h1 class="lab__title">{t.title}</h1>
+      <p class="lab__lead">{t.lead}</p>
+      <ul class="lab__chips">
+        <li><Icon name="lucide:cpu" />{t.chips.local}</li>
+        <li><Icon name="lucide:lock" />{t.chips.private}</li>
+        <li>
+          <a href="https://github.com/FanChiMao" target="_blank" rel="noopener"><Icon name="mdi:github" />{t.chips.open}</a>
+        </li>
+        <li class="lab__how">
+          <button type="button" class="lab__how-btn" aria-describedby="lab-how"><Icon name="lucide:info" />{t.how.summary}</button>
+          <div class="lab__how-tip" id="lab-how" role="tooltip">
+            <ul>{t.how.items.map((item) => <li>{item}</li>)}</ul>
+          </div>
+        </li>
+      </ul>
+    </header>
+
+    <section class="container" aria-label={t.title}>
+      <ol class="tools">
+        {
+          tools
+            .filter((tool) => ready.has(tool.key))
+            .map((tool) => {
+            const before = asset(tool.thumb.before);
+            const after = tool.thumb.after && asset(tool.thumb.after);
+            const name = t.tools[tool.key].name;
+            return (
+              <li class="tool card">
+                <div class:list={['tool__thumb', { 'tool__thumb--split': after }]} aria-hidden="true">
+                  <Image src={before} alt="" widths={[320, 640]} sizes="(min-width: 900px) 340px, 100vw" loading="lazy" />
+                  {after && <Image class="tool__after" src={after} alt="" widths={[320, 640]} sizes="(min-width: 900px) 340px, 100vw" loading="lazy" />}
+                </div>
+                <div class="tool__body">
+                  <h2 class="tool__name">
+                    <Icon name={tool.icon} />
+                    {name}
+                  </h2>
+                  <p class="tool__desc">{t.tools[tool.key].desc}</p>
+                  <p class="tool__foot">
+                    <span class="tool__model">
+                      <span class="tool__model-label">{t.poweredBy} ·</span>
+                      <span class="tool__models" data-marquee>
+                        <span class="marquee__track">
+                          <span class="marquee__item">
+                            {[...new Set(runs.find((r) => r.key === tool.key)?.models.map((m) => m.name) ?? tool.model.split(' · '))].join(' · ')}
+                          </span>
+                        </span>
+                      </span>
+                    </span>
+                    <a class="btn btn--sm btn--primary" href={`#${tool.key}`} data-open={tool.key}>
+                      {t.open}
+                      <Icon name="lucide:arrow-down" />
+                    </a>
+                  </p>
+                </div>
+              </li>
+            );
+          })
+        }
+      </ol>
+    </section>
+
+    <section class="container lab__work" aria-label={t.work.tools}>
+      {runs.map((r) => <span class="lab__anchor" id={r.key} />)}
+      <span class="lab__anchor" id="track" />
+      <div class="work card" data-lab data-config={JSON.stringify(config)} data-i18n={JSON.stringify(t.status)}>
+        <div class="work__tabs" role="tablist" aria-label={t.work.tools}>
+          {
+            runs.map((r, i) => (
+              <button class="work__tab" type="button" role="tab" data-tool={r.key} aria-selected={i === 0 ? 'true' : 'false'}>
+                <Icon name={r.icon} />
+                {t.tools[r.key].name}
+              </button>
+            ))
+          }
+          <button class="work__tab" type="button" role="tab" data-tool="track" aria-selected="false">
+            <Icon name="lucide:car" />
+            {t.tools.track.name}
+          </button>
+        </div>
+        {
+          runs.map((r, i) => (
+            <header class="work__head" data-for={r.key} hidden={i !== 0}>
+              <div>
+                <h2 class="work__title">{t.tools[r.key].name}</h2>
+                {r.models.map((m, mi) => (
+                  <p class="work__lead" data-model={`${r.key}:${m.id}`} hidden={mi !== 0}>
+                    {t.models[m.id]}
+                  </p>
+                ))}
+              </div>
+              {r.models.map((m, mi) => (
+                <p class="work__links" data-model={`${r.key}:${m.id}`} hidden={mi !== 0}>
+                  <a class="btn btn--sm" href={m.links.paper} target="_blank" rel="noopener"><Icon name="lucide:file-text" />{t.work.paper}</a>
+                  <a class="btn btn--sm" href={m.links.code} target="_blank" rel="noopener"><Icon name="mdi:github" />{t.work.code}</a>
+                </p>
+              ))}
+            </header>
+          ))
+        }
+        <header class="work__head" data-for="track" hidden>
+          <div>
+            <h2 class="work__title">{t.tools.track.name}</h2>
+            <p class="work__lead">{t.track.lead}</p>
+          </div>
+          <p class="work__links">
+            <a class="btn btn--sm" href={trackLinks.competition} target="_blank" rel="noopener"><Icon name="lucide:trophy" />{t.track.competition}</a>
+            <a class="btn btn--sm" href={trackLinks.code} target="_blank" rel="noopener">
+              <Icon name="mdi:github" />{t.work.code}
+              {trackStars !== undefined && (
+                <span class="pick__stars" title={starLabel(trackStars)} aria-label={starLabel(trackStars)}><Icon name="lucide:star" />{formatStars(trackStars)}</span>
+              )}
+            </a>
+          </p>
+        </header>
+
+        <div class="work__bodies">
+        <div class="work__body" data-for={runs.map((r) => r.key).join(' ')}>
+          <div class="work__panel">
+            {
+              runs
+                .map((r) => (
+                  <fieldset class="field" data-for={r.key} hidden={r.key !== runs[0].key}>
+                    <legend class="field__label">{t.work.model}</legend>
+                    <div class="picks-row" data-picks>
+                      <div class="picks">
+                        {r.models.map((m, mi) => (
+                          <label class="pick">
+                            <input type="radio" name={`lab-model-${r.key}`} value={m.id} checked={mi === 0} data-model-pick={r.key} />
+                            <span class="pick__name">{m.name}</span>
+                            {m.variant && <span class="pick__tag">{t.work.variants[m.variant]}</span>}
+                            {stars[m.links.code] !== undefined && (
+                              <span class="pick__stars" title={starLabel(stars[m.links.code]!)} aria-label={starLabel(stars[m.links.code]!)}>
+                                <Icon name="lucide:star" />
+                                {formatStars(stars[m.links.code]!)}
+                              </span>
+                            )}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </fieldset>
+                ))
+            }
+            <div class="field">
+              <p class="field__label">{t.work.photo}</p>
+              <label class="drop" data-drop>
+                <input type="file" accept="image/*" data-file />
+                <Icon name="lucide:image-up" />
+                <span class="drop__pick">{t.work.pick}</span>
+                <span class="drop__hint">{t.work.drop}</span>
+              </label>
+            </div>
+            <div class="field">
+              <p class="field__label">{t.work.samples}</p>
+              {
+                runs.map((r, ri) => (
+                  <div class="samples" data-for={r.key} hidden={ri !== 0}>
+                    {r.images.map((s, i) => (
+                      <button class="sample" type="button" data-sample={s.full} data-name={`${r.key}-sample-${i + 1}`} aria-pressed="false" aria-label={`${t.work.sample} ${i + 1}`}>
+                        <img src={s.thumb} alt="" width="160" height="106" loading="lazy" />
+                      </button>
+                    ))}
+                  </div>
+                ))
+              }
+            </div>
+            <fieldset class="field">
+              <legend class="field__label">{t.work.size}</legend>
+              <div class="seg">
+                {
+                  sizes.map((sz) => (
+                    <label class="seg__opt">
+                      <input type="radio" name="lab-size" value={sz.px} checked={sz.px === 512} data-size />
+                      <span class="seg__name">{t.work.sizes[sz.key]}</span>
+                      <span class="seg__px">{sz.px} px</span>
+                    </label>
+                  ))
+                }
+              </div>
+            </fieldset>
+            <div class="work__actions">
+              <button class="btn btn--primary" type="button" data-run disabled>
+                {runs.map((r, i) => (
+                  <span class="ico" data-for={r.key} hidden={i !== 0}>
+                    <Icon name={r.icon} />
+                  </span>
+                ))}
+                <span data-run-label data-again={t.work.again}>{t.runs.brighten.run}</span>
+              </button>
+              <a class="btn" data-save hidden aria-label={t.work.save} title={t.work.save}>
+                <Icon name="lucide:download" />
+              </a>
+            </div>
+          </div>
+
+          <div class="work__view">
+            <div class="stage" data-stage data-state="empty">
+              <div class="stage__empty" aria-hidden="true">
+                <span class="stage__orb">{runs.map((r, i) => (
+                  <span class="ico" data-for={r.key} hidden={i !== 0}>
+                    <Icon name={r.icon} />
+                  </span>
+                ))}</span>
+              </div>
+              <div class="stage__preview">
+                <canvas data-preview></canvas>
+                <span class="stage__scan" aria-hidden="true"></span>
+              </div>
+              <div class="stage__hud" aria-hidden="true">
+                <span class="spinner"></span>
+                <span data-hud></span>
+                <span class="stage__bar" data-progress hidden><span></span></span>
+              </div>
+              <div class="ba" data-ba hidden style="--pos: 50%">
+                <canvas class="ba__img" data-after></canvas>
+                <div class="ba__before"><canvas class="ba__img" data-before></canvas></div>
+                <span class="ba__label ba__label--before">{t.before}</span>
+                <span class="ba__label ba__label--after" data-after-label>{t.runs.brighten.after}</span>
+                <span class="ba__line" aria-hidden="true"><span class="ba__knob"><Icon name="lucide:chevrons-left-right" /></span></span>
+                <input class="ba__range" type="range" min="0" max="100" step="0.5" value="50" aria-label={`${t.before} / ${t.runs.brighten.after}`} />
+              </div>
+            </div>
+            <p class="work__status" data-status aria-live="polite"></p>
+          </div>
+        </div>
+
+        <div class="work__body" data-for="track" hidden data-track data-track-config={JSON.stringify(trackConfig)}>
+          <div class="work__panel">
+            <fieldset class="field">
+              <legend class="field__label">{t.track.detector}</legend>
+              <div class="picks-row" data-picks>
+                <div class="picks">
+                  {detectors.map((d, i) => (
+                    <label class="pick">
+                      <input type="radio" name="track-det" value={d.id} checked={i === 0} data-track-det />
+                      <span class="pick__name">{d.name}</span>
+                      <span class="pick__tag">{t.track.detTags[d.tag]}</span>
+                      <span class="pick__stars">{d.mb} MB</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </fieldset>
+            <div class="field">
+              <p class="field__label">{t.track.video}</p>
+              <label class="drop" data-track-drop>
+                <input type="file" accept="video/*" data-track-file />
+                <Icon name="lucide:file-video" />
+                <span class="drop__pick">{t.track.pick}</span>
+                <span class="drop__hint">{t.track.drop}</span>
+              </label>
+            </div>
+            <div class="field">
+              <p class="field__label">{t.work.samples}</p>
+              <div class="samples samples--wide">
+                {
+                  trackSamples.map((sm, i) => (
+                    <button class="sample sample--wide" type="button" data-track-sample={i} aria-pressed="false">
+                      <img src={sm.thumb} alt="" width="160" height="90" loading="lazy" />
+                      <span class="sample__caption">{sm.caption}</span>
+                    </button>
+                  ))
+                }
+              </div>
+            </div>
+            <fieldset class="field rate" data-track-rate>
+              <legend class="field__label">{t.track.rate}</legend>
+              <div class="seg">
+                {
+                  fpsChoices.map((n) => (
+                    <label class="seg__opt">
+                      <input type="radio" name="track-fps" value={n} checked={n === 2} data-track-fps />
+                      <span class="seg__name">{t.track.fps.replace('{n}', String(n))}</span>
+                    </label>
+                  ))
+                }
+              </div>
+            </fieldset>
+            <div class="work__actions">
+              <button class="btn btn--primary" type="button" data-track-run disabled>
+                <Icon name="lucide:scan-search" />
+                <span data-track-run-label>{t.track.run}</span>
+              </button>
+              <button class="btn" type="button" data-track-stop hidden>
+                <Icon name="lucide:square" />
+                {t.track.stop}
+              </button>
+            </div>
+          </div>
+
+          <div class="work__view">
+            <div class="stage stage--track" data-track-stage data-state="empty">
+              <div class="stage__empty" aria-hidden="true">
+                <span class="stage__orb"><Icon name="lucide:car" /></span>
+              </div>
+              <div class="stage__preview">
+                <canvas data-track-canvas></canvas>
+              </div>
+              <div class="stage__hud" aria-hidden="true">
+                <span class="spinner"></span>
+                <span data-track-hud></span>
+                <span class="stage__bar" data-track-bar hidden><span></span></span>
+              </div>
+            </div>
+            <div class="player" data-track-player hidden>
+              <button class="player__play" type="button" data-track-play data-playing="false" aria-label={t.track.play}>
+                <Icon class="player__icon player__icon--play" name="lucide:play" />
+                <Icon class="player__icon player__icon--pause" name="lucide:pause" />
+              </button>
+              <div class="player__track">
+                <canvas class="player__wave" data-track-wave aria-hidden="true"></canvas>
+                <input class="player__seek" type="range" min="0" max="0" step="1" value="0" data-track-seek aria-label={t.track.frame.replace('{n}', '').replace('{t}', '')} />
+              </div>
+              <span class="player__meta"><span data-track-frame></span> · <span data-track-cars></span></span>
+            </div>
+            <p class="work__status" data-track-status aria-live="polite"></p>
+          </div>
+        </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+  <Footer {lang} path="/ailab/" />
+</Base>
+
+<script>
+  import type { LabMessage, LabRequest } from '@/lib/lab/protocol';
+  import { onPage } from '@/lib/page';
+  import { track } from '@/lib/passport';
+  import RestoreWorker from '@/lib/lab/restore.worker.ts?worker';
+  import { setupTrack, type TrackConfig } from '@/lib/lab/track-ui';
+
+  type ModelConfig = { mul: number; fp16: string; w16: string; tile?: number };
+  type ToolConfig = { suffix: string; run: string; after: string; running: string; models: Record<string, ModelConfig> };
+
+  // A card's model list stays on one line; when it doesn't fit, it slides sideways in a loop.
+  onPage((signal) => {
+    const boxes = [...document.querySelectorAll<HTMLElement>('[data-marquee]')];
+    const fit = () =>
+      boxes.forEach((box) => {
+        const track = box.firstElementChild as HTMLElement;
+        track.querySelectorAll('[data-copy]').forEach((c) => c.remove());
+        box.classList.remove('is-scrolling');
+        const item = track.firstElementChild as HTMLElement;
+        if (item.scrollWidth <= box.clientWidth + 1) return;
+        const copy = item.cloneNode(true) as HTMLElement;
+        copy.dataset.copy = '';
+        copy.setAttribute('aria-hidden', 'true');
+        track.append(copy);
+        box.style.setProperty('--marquee-time', `${Math.max(6, item.scrollWidth / 28)}s`);
+        box.classList.add('is-scrolling');
+      });
+    fit();
+    let frame = 0;
+    window.addEventListener('resize', () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    }, { signal });
+  });
+
+  onPage((signal) => {
+    const root = document.querySelector<HTMLElement>('[data-lab]');
+    if (!root) return;
+    const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
+    const statusEl = $<HTMLElement>('[data-status]');
+    const hud = $<HTMLElement>('[data-hud]');
+    const progress = $<HTMLElement>('[data-progress]');
+    const stage = $<HTMLElement>('[data-stage]');
+    const previewCv = $<HTMLCanvasElement>('[data-preview]');
+    const runBtn = $<HTMLButtonElement>('[data-run]');
+    const runLabel = $<HTMLElement>('[data-run-label]');
+    const save = $<HTMLAnchorElement>('[data-save]');
+    const ba = $<HTMLElement>('[data-ba]');
+    const range = $<HTMLInputElement>('.ba__range');
+    const beforeCv = $<HTMLCanvasElement>('[data-before]');
+    const afterCv = $<HTMLCanvasElement>('[data-after]');
+    const afterLabel = $<HTMLElement>('[data-after-label]');
+    const fileInput = $<HTMLInputElement>('[data-file]');
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-tool]')];
+
+    const config: Record<string, ToolConfig> = JSON.parse(root.dataset.config!);
+    // Vehicle tracking has its own panel (lib/lab/track-ui.ts); here it is only a tab to switch to.
+    config.track = { suffix: '', run: '', after: '', running: '', models: {} };
+    // Test hook: ?models=http://127.0.0.1:4330/ serves the same file names from a local folder.
+    const local = new URLSearchParams(location.search).get('models');
+    if (local && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(local)) {
+      for (const c of Object.values(config))
+        for (const m of Object.values(c.models)) {
+          m.fp16 = local + m.fp16.split('/').pop();
+          m.w16 = local + m.w16.split('/').pop();
+        }
+    }
+    let tool = tabs[0].dataset.tool!;
+    // The chosen model of each tool (the first one until the reader picks another).
+    const modelOf: Record<string, string> = Object.fromEntries(Object.entries(config).map(([k, c]) => [k, Object.keys(c.models)[0]]));
+    const current = () => config[tool].models[modelOf[tool]];
+    const modelPicks = [...root.querySelectorAll<HTMLInputElement>('[data-model-pick]')];
+    const showModel = () => {
+      root.querySelectorAll<HTMLElement>('[data-model]').forEach((el) => (el.hidden = el.dataset.model !== `${tool}:${modelOf[tool]}`));
+      // After this frame, once the tool's row is visible and measurable (and set up further down).
+      requestAnimationFrame(() => fitRows());
+    };
+
+    const msg = (key: string, vars: Record<string, string | number> = {}) => {
+      const all: Record<string, string> = JSON.parse(root.dataset.i18n!);
+      return all[key].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+    };
+    const say = (text: string, tone: '' | 'error' = '') => {
+      statusEl.textContent = text;
+      statusEl.dataset.tone = tone;
+      hud.textContent = text;
+    };
+    // empty: nothing chosen yet; ready: a photo, no result; busy: running; done: the slider.
+    const setState = (state: 'empty' | 'ready' | 'busy' | 'done') => {
+      stage.dataset.state = state;
+      ba.hidden = state !== 'done';
+    };
+    const chosenSize = () => Number(root.querySelector<HTMLInputElement>('[data-size]:checked')?.value ?? 512);
+    const bar = (fraction: number | null) => {
+      progress.hidden = fraction === null;
+      if (fraction !== null) progress.style.setProperty('--p', String(fraction));
+    };
+
+    let backend = '';
+    // Only the slow path is worth a word: on the processor a run takes much longer.
+    const backendNote = () => (backend === 'wasm' ? msg('cpu') : '');
+    (async () => {
+      try {
+        const adapter = await (navigator as any).gpu?.requestAdapter();
+        backend = adapter ? 'webgpu' : 'wasm';
+      } catch {
+        backend = 'wasm';
+      }
+    })();
+
+    // ---- The photo: scaled so its longest side fits the chosen size, padded to the model's multiple.
+    let image: HTMLImageElement | null = null;
+    let objectUrl = '';
+    let baseName = 'photo';
+    const load = (src: string) =>
+      new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('not an image'));
+        img.src = src;
+      });
+    // A new photo (or another model) waits for the run button: show the photo, nothing runs yet.
+    const showPhoto = () => {
+      if (busy) return;
+      save.hidden = true;
+      runLabel.textContent = config[tool].run;
+      if (!image) {
+        runBtn.disabled = true;
+        setState('empty');
+        return;
+      }
+      const s = Math.min(1, chosenSize() / Math.max(image.naturalWidth, image.naturalHeight));
+      previewCv.width = Math.max(1, Math.round(image.naturalWidth * s));
+      previewCv.height = Math.max(1, Math.round(image.naturalHeight * s));
+      previewCv.getContext('2d')!.drawImage(image, 0, 0, previewCv.width, previewCv.height);
+      stage.style.setProperty('--ratio', String(previewCv.width / previewCv.height));
+      runBtn.disabled = false;
+      setState('ready');
+    };
+    const choose = async (src: string, name: string, from?: HTMLButtonElement) => {
+      baseName = name.replace(/\.[^.]+$/, '') || 'photo';
+      root.querySelectorAll('[data-sample]').forEach((b) => b.setAttribute('aria-pressed', String(b === from)));
+      try {
+        image = await load(src);
+        showPhoto();
+        say(backendNote());
+      } catch {
+        say(msg('notImage'), 'error');
+      }
+    };
+
+    const prepare = (img: HTMLImageElement, max: number, mul: number, least = 0) => {
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(mul, Math.round(img.naturalWidth * s));
+      const h = Math.max(mul, Math.round(img.naturalHeight * s));
+      const W = Math.max(least, Math.ceil(w / mul) * mul);
+      const H = Math.max(least, Math.ceil(h / mul) * mul);
+      const cv = document.createElement('canvas');
+      cv.width = W;
+      cv.height = H;
+      const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+      ctx.drawImage(img, 0, 0, w, h);
+      // Edge pixels stretched into the padding, so the borders do not darken the result.
+      if (W > w) ctx.drawImage(cv, w - 1, 0, 1, h, w, 0, W - w, h);
+      if (H > h) ctx.drawImage(cv, 0, h - 1, W, 1, 0, h, W, H - h);
+      beforeCv.width = w;
+      beforeCv.height = h;
+      beforeCv.getContext('2d')!.drawImage(img, 0, 0, w, h);
+      previewCv.width = w;
+      previewCv.height = h;
+      previewCv.getContext('2d')!.drawImage(img, 0, 0, w, h);
+      return { w, h, W, H, pixels: ctx.getImageData(0, 0, W, H).data };
+    };
+
+    // ---- The worker: one per page, created on first use.
+    let worker: Worker | null = null;
+    let job = 0;
+    let busy = false;
+    let ticker = 0;
+    let size = { w: 0, h: 0 };
+    const stopTicker = () => clearInterval(ticker);
+    // One job at a time: the tool tabs wait too, so a model never changes under a running job.
+    const setBusy = (on: boolean) => {
+      busy = on;
+      runBtn.disabled = on;
+      tabs.forEach((b) => (b.disabled = on));
+      modelPicks.forEach((r) => (r.disabled = on));
+    };
+
+    // ---- Vehicle tracking: its own panel; while it runs, the tabs wait like they do for a photo.
+    const trackRoot = root.querySelector<HTMLElement>('[data-track]');
+    const trackPanel = trackRoot
+      ? setupTrack(trackRoot, JSON.parse(trackRoot.dataset.trackConfig!) as TrackConfig, {
+          signal,
+          localModels: local && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(local) ? local : null,
+          onBusy: (on) => {
+            busy = on;
+            tabs.forEach((b) => (b.disabled = on));
+          },
+        })
+      : null;
+
+    // ---- Switching tools: everything tool-specific follows, and the last photo and result are cleared.
+    const select = (key: string) => {
+      if (!config[key] || busy || key === tool) return;
+      tool = key;
+      tabs.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tool === key)));
+      const tabRow = tabs[0].parentElement!;
+      const on = tabs.find((b) => b.dataset.tool === key)!;
+      if (tabRow.scrollWidth > tabRow.clientWidth) tabRow.scrollTo({ left: on.offsetLeft - (tabRow.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
+      root.querySelectorAll<HTMLElement>('[data-for]').forEach((el) => (el.hidden = !el.dataset.for!.split(' ').includes(key)));
+      trackPanel?.leave();
+      showModel();
+      root.querySelectorAll('[data-sample]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      const c = config[key];
+      runLabel.textContent = c.run;
+      afterLabel.textContent = c.after;
+      range.setAttribute('aria-label', `${$('.ba__label--before').textContent} / ${c.after}`);
+      image = null;
+      fileInput.value = '';
+      runBtn.disabled = true;
+      save.hidden = true;
+      stage.style.removeProperty('--ratio');
+      setState('empty');
+      say('');
+    };
+
+    const onMessage = (e: MessageEvent<LabMessage>) => {
+      const m = e.data;
+      if (m.type === 'backend') backend = m.ep;
+      else if (m.type === 'progress') {
+        if (m.stage === 'download') {
+          const mb = (b: number) => (b / 2 ** 20).toFixed(0);
+          say(msg('download', { n: mb(m.loaded), t: m.total ? mb(m.total) : '?' }));
+          bar(m.total ? m.loaded / m.total : null);
+        } else if (m.stage === 'prepare') {
+          say(msg('prepare'));
+          bar(null);
+        } else if (m.loaded > 0) {
+          bar(m.loaded / m.total); // tiles done, for models that run in tiles
+        } else {
+          bar(m.total ? 0 : null);
+          const t0 = performance.now();
+          const running = config[tool].running;
+          const tick = () => say(running.replace('{n}', String(Math.round((performance.now() - t0) / 1000))));
+          tick();
+          stopTicker();
+          ticker = window.setInterval(tick, 1000);
+        }
+      } else if (m.type === 'done' && m.id === job) {
+        stopTicker();
+        setBusy(false);
+        runLabel.textContent = runLabel.dataset.again!;
+        afterCv.width = size.w;
+        afterCv.height = size.h;
+        afterCv.getContext('2d')!.putImageData(new ImageData(m.pixels, m.width, m.height), 0, 0);
+        bar(null);
+        setState('done');
+        track('restore', tool); // the Restorer badge: a model really ran in the AI Lab
+        say('');
+        afterCv.toBlob((blob) => {
+          if (!blob) return;
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          objectUrl = URL.createObjectURL(blob);
+          save.href = objectUrl;
+          // With several models, say which one made it.
+          const many = Object.keys(config[tool].models).length > 1;
+          save.download = `${baseName}_${config[tool].suffix}${many ? `_${modelOf[tool]}` : ''}.png`;
+          save.hidden = false;
+        }, 'image/png');
+      } else if (m.type === 'error' && m.id === job) {
+        stopTicker();
+        setBusy(false);
+        bar(null);
+        setState(image ? 'ready' : 'empty');
+        say(m.memory ? msg('tooBig') : msg('failed', { n: m.message }), 'error');
+      }
+    };
+
+    const start = () => {
+      if (!image || busy) return;
+      setBusy(true);
+      // The last result belongs to the last photo or size: put it away until the new one is ready.
+      save.hidden = true;
+      const p = prepare(image, chosenSize(), current().mul, current().tile);
+      size = { w: p.w, h: p.h };
+      stage.style.setProperty('--ratio', String(p.w / p.h));
+      setState('busy');
+      // On a phone the stage sits below the controls: bring it into view so the run can be watched.
+      const r = stage.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > innerHeight) {
+        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        stage.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+      }
+      if (!worker) {
+        worker = new RestoreWorker();
+        worker.addEventListener('error', (e) => onMessage({ data: { type: 'error', id: job, message: e.message || 'worker failed', memory: false } } as MessageEvent<LabMessage>));
+        worker.addEventListener('message', onMessage);
+      }
+      const req: LabRequest = { type: 'run', id: ++job, models: current(), width: p.W, height: p.H, pixels: p.pixels };
+      worker.postMessage(req, [p.pixels.buffer]);
+    };
+
+    runBtn.addEventListener('click', start, { signal });
+    tabs.forEach((b) =>
+      b.addEventListener(
+        'click',
+        () => {
+          select(b.dataset.tool!);
+          remember();
+        },
+        { signal },
+      ),
+    );
+    // The model rows scroll sideways when they don't fit; edge fades show there is more, and the
+    // little stepper on the label's line picks the previous or next model, round from last to first.
+    const rows = [...root.querySelectorAll<HTMLElement>('[data-picks]')];
+    const radiosOf = (row: HTMLElement) => [...row.querySelectorAll<HTMLInputElement>('input[type=radio]')];
+    const edges = (row: HTMLElement) => {
+      const list = row.querySelector<HTMLElement>('.picks')!;
+      row.classList.toggle('can-scroll', list.scrollWidth > list.clientWidth + 2);
+      row.classList.toggle('can-prev', list.scrollLeft > 2);
+      row.classList.toggle('can-next', list.scrollLeft + list.clientWidth < list.scrollWidth - 2);
+    };
+    const reveal = (row: HTMLElement) => {
+      const list = row.querySelector<HTMLElement>('.picks')!;
+      const on = radiosOf(row).find((r) => r.checked)?.closest<HTMLElement>('.pick');
+      if (on) list.scrollLeft = on.offsetLeft - (list.clientWidth - on.offsetWidth) / 2;
+      edges(row);
+    };
+    rows.forEach((row) => {
+      const list = row.querySelector<HTMLElement>('.picks')!;
+      list.addEventListener('scroll', () => edges(row), { passive: true, signal });
+      // A plain mouse wheel scrolls the row too, but only while there is somewhere to go.
+      list.addEventListener(
+        'wheel',
+        (e) => {
+          if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || list.scrollWidth <= list.clientWidth) return;
+          const end = e.deltaY > 0 ? list.scrollLeft + list.clientWidth >= list.scrollWidth - 1 : list.scrollLeft <= 0;
+          if (end) return;
+          e.preventDefault();
+          list.scrollLeft += e.deltaY;
+        },
+        { passive: false, signal },
+      );
+      list.addEventListener('change', () => reveal(row), { signal });
+    });
+    const fitRows = () => rows.forEach((row) => !row.closest('[hidden]') && reveal(row));
+    window.addEventListener('resize', fitRows, { signal });
+    // Another model for the same tool: keep the photo, ready to run with it.
+    modelPicks.forEach((r) =>
+      r.addEventListener(
+        'change',
+        () => {
+          if (!r.checked || busy) return;
+          modelOf[r.dataset.modelPick!] = r.value;
+          remember();
+          showModel();
+          showPhoto();
+        },
+        { signal },
+      ),
+    );
+    // The choices (tool, model per tool, resolution) survive a switch to another language's page.
+    const STATE = 'ailab:choices';
+    const remember = () => {
+      try {
+        sessionStorage.setItem(STATE, JSON.stringify({ tool, models: modelOf, size: chosenSize() }));
+      } catch {}
+    };
+    let saved: { tool?: string; models?: Record<string, string>; size?: number } = {};
+    try {
+      saved = JSON.parse(sessionStorage.getItem(STATE) ?? '{}') ?? {};
+    } catch {}
+    for (const [k, id] of Object.entries(saved.models ?? {}))
+      if (config[k]?.models[id]) {
+        modelOf[k] = id;
+        modelPicks.forEach((r) => r.dataset.modelPick === k && (r.checked = r.value === id));
+      }
+    root.querySelectorAll<HTMLInputElement>('[data-size]').forEach((r) => saved.size && (r.checked = Number(r.value) === saved.size));
+    // The cards' "Try it" links and addresses like /ailab/#dehaze pick the tool, and
+    // /ailab/#denoise/sunet-awgn (from the publication cards) its model too; otherwise the last one used.
+    const parseHash = () => {
+      const [key = '', model = ''] = decodeURIComponent(location.hash.slice(1)).split('/');
+      return { key: config[key] ? key : '', model: config[key]?.models[model] ? model : '' };
+    };
+    const pickModel = (key: string, model: string) => {
+      if (!model || busy) return;
+      modelOf[key] = model;
+      modelPicks.forEach((r) => r.dataset.modelPick === key && (r.checked = r.value === model));
+      showModel();
+      showPhoto();
+    };
+    const fromHash = () => {
+      const h = parseHash();
+      if (!h.key) return;
+      select(h.key);
+      pickModel(h.key, h.model);
+      remember();
+      // "#tool/model" names no element, so the browser does not scroll there by itself.
+      if (h.model) document.getElementById(h.key)?.scrollIntoView();
+    };
+    const first = parseHash();
+    select(first.key || (saved.tool ?? ''));
+    showModel();
+    if (first.key) {
+      pickModel(first.key, first.model);
+      remember();
+      if (first.model) requestAnimationFrame(() => document.getElementById(first.key)?.scrollIntoView());
+    }
+    window.addEventListener('hashchange', fromHash, { signal });
+    root.querySelectorAll<HTMLInputElement>('[data-size]').forEach((r) => r.addEventListener('change', remember, { signal }));
+    document.querySelectorAll<HTMLAnchorElement>('[data-open]').forEach((a) =>
+      a.addEventListener(
+        'click',
+        () => {
+          select(a.dataset.open!);
+          remember();
+        },
+        { signal },
+      ),
+    );
+    fileInput.addEventListener(
+      'change',
+      (e) => {
+        const file = (e.target as HTMLInputElement).files?.[0];
+        if (file) choose(URL.createObjectURL(file), file.name);
+      },
+      { signal },
+    );
+    root.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach((b) =>
+      b.addEventListener('click', () => choose(b.dataset.sample!, b.dataset.name!, b), { signal }),
+    );
+    const drop = $<HTMLElement>('[data-drop]');
+    drop.addEventListener('dragover', (e) => (e.preventDefault(), drop.classList.add('is-over')), { signal });
+    drop.addEventListener('dragleave', () => drop.classList.remove('is-over'), { signal });
+    drop.addEventListener(
+      'drop',
+      (e) => {
+        e.preventDefault();
+        drop.classList.remove('is-over');
+        const file = e.dataTransfer?.files[0];
+        if (file) choose(URL.createObjectURL(file), file.name);
+      },
+      { signal },
+    );
+    range.addEventListener('input', () => ba.style.setProperty('--pos', `${range.value}%`), { signal });
+
+    signal.addEventListener('abort', () => {
+      stopTicker();
+      worker?.terminate();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    });
+  });
+</script>
+
+<style>
+  .lab {
+    padding-top: calc(var(--nav-h) + clamp(2rem, 6vw, 4rem));
+    padding-bottom: clamp(3rem, 8vw, 6rem);
+  }
+  .lab__head {
+    margin-bottom: clamp(1.75rem, 4vw, 2.5rem);
+  }
+  .lab__kicker {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--accent);
+  }
+  .lab__title {
+    margin: 0.25rem 0 0.5rem;
+    font-family: var(--font-display);
+    font-size: clamp(2.2rem, 6vw, 3.4rem);
+    font-weight: 600;
+    line-height: 1.1;
+  }
+  .lab__lead {
+    max-width: 40rem;
+    color: var(--muted);
+    font-size: 1.05rem;
+  }
+  /* "How it works": a chip like the others; its notes open on hover, keyboard focus or a tap. */
+  .lab__how {
+    position: relative;
+  }
+  .lab__how-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    cursor: help;
+  }
+  .lab__how-btn:hover,
+  .lab__how-btn:focus-visible {
+    color: var(--accent);
+  }
+  .lab__how-tip {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    left: 0;
+    z-index: 20;
+    width: min(34rem, calc(100vw - 2rem));
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    transition:
+      opacity 0.18s,
+      transform 0.18s,
+      visibility 0.18s;
+  }
+  /* A bridge over the gap, so the pointer can move from the chip onto the notes. */
+  .lab__how-tip::before {
+    content: '';
+    position: absolute;
+    inset: -0.6rem 0 auto;
+    height: 0.6rem;
+  }
+  .lab__how:hover .lab__how-tip,
+  .lab__how:focus-within .lab__how-tip {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+  }
+  .lab__how-tip ul {
+    display: grid;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0.85rem 1rem 0.85rem 2rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.14);
+    color: var(--text-2);
+    font-size: 0.84rem;
+    line-height: 1.6;
+    list-style: disc;
+  }
+  .lab__chips .lab__how-tip li {
+    display: list-item;
+  }
+  .lab__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin: 1rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.86rem;
+    color: var(--text-2);
+  }
+  .lab__chips li,
+  .lab__chips a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: inherit;
+  }
+  .lab__chips a:hover {
+    color: var(--accent);
+  }
+  .lab__chips :global(svg) {
+    width: 16px;
+    height: 16px;
+    color: var(--muted);
+  }
+
+  /* ---- Tool cards */
+  .tools {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tool {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+  .tool__thumb {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    background: var(--surface-2);
+  }
+  .tool__thumb :global(img) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  /* Before on the left half, after on the right, split by a hairline. */
+  .tool__thumb--split :global(.tool__after) {
+    clip-path: inset(0 0 0 50%);
+  }
+  .tool__thumb--split::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background: rgb(255 255 255 / 0.7);
+  }
+  .tool__body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 1rem 1.25rem 1.25rem;
+  }
+  .tool__name {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 1.1rem;
+    font-weight: 600;
+  }
+  .tool__name :global(svg) {
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+  }
+  .tool__desc {
+    flex: 1;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+  .tool__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+  }
+  .tool__foot .btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .tool__model {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+  /* "Model ·" stays put; only the names after it slide when they don't fit. */
+  .tool__model {
+    display: flex;
+    flex: 1;
+    gap: 0.4em;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .tool__model-label {
+    flex-shrink: 0;
+  }
+  .tool__models {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .marquee__track {
+    display: inline-flex;
+  }
+  .tool__models.is-scrolling {
+    mask-image: linear-gradient(90deg, transparent, #000 6%, #000 90%, transparent);
+  }
+  .tool__models.is-scrolling .marquee__item {
+    padding-right: 2.5rem;
+  }
+  .tool__models.is-scrolling .marquee__track {
+    animation: marquee var(--marquee-time, 10s) linear infinite;
+  }
+  .tool__models.is-scrolling:hover .marquee__track {
+    animation-play-state: paused;
+  }
+  @keyframes marquee {
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tool__models.is-scrolling .marquee__track {
+      animation: none;
+    }
+    .tool__models.is-scrolling {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+  }
+
+  /* ---- Workspace: controls on the left, the photo on a stage to the right */
+  .lab__work {
+    margin-top: clamp(2rem, 5vw, 3rem);
+  }
+  .work {
+    display: grid;
+    gap: 1.5rem;
+    padding: clamp(1.1rem, 3vw, 1.75rem);
+  }
+  /* Parts that belong to one tool; the script shows the current tool's. */
+  .work :global([data-for][hidden]),
+  .work :global([data-model][hidden]) {
+    display: none;
+  }
+  /* Switching tools must not make the page jump: the lead keeps room for two lines, and on wide
+     screens both panels (photos, tracking) share one grid cell, so the card is always as tall as
+     the taller one. The hidden panel keeps its space but is invisible and out of reach. */
+  .work__lead {
+    min-height: 2lh;
+  }
+  .work__bodies {
+    display: grid;
+  }
+  .work__bodies > .work__body {
+    grid-area: 1 / 1;
+  }
+  @media (min-width: 861px) {
+    .work .work__bodies > .work__body[hidden] {
+      display: grid;
+      visibility: hidden;
+    }
+  }
+  .ico {
+    display: inline-flex;
+  }
+  .lab__anchor {
+    display: block;
+    height: 0;
+    scroll-margin-top: calc(var(--nav-h) + 1rem);
+  }
+  .work__tabs {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding-bottom: 1.25rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .work__tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 40px;
+    padding: 0 1rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 0.92rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 0.2s,
+      border-color 0.2s,
+      color 0.2s;
+  }
+  .work__tab :global(svg) {
+    width: 17px;
+    height: 17px;
+  }
+  .work__tab:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+  .work__tab[aria-selected='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .work__tab:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+  .work__tab[aria-selected='true']:disabled {
+    opacity: 1;
+  }
+  .work__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .work__title {
+    font-size: clamp(1.3rem, 3vw, 1.6rem);
+    font-weight: 600;
+  }
+  /* The lead takes the whole row beside the links, so it stays on one line on wide screens. */
+  .work__head > div {
+    flex: 1 1 20rem;
+    min-width: 0;
+  }
+  .work__links {
+    flex-shrink: 0;
+  }
+  .work__lead {
+    margin-top: 0.25rem;
+    color: var(--muted);
+  }
+  .work__links {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .work__body {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+    gap: clamp(1.25rem, 3vw, 2rem);
+    align-items: start;
+  }
+  .work__panel {
+    display: grid;
+    gap: 1.25rem;
+  }
+  .field {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .field__label {
+    margin-bottom: 0.5rem;
+    padding: 0;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .drop {
+    position: relative;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 0.2rem;
+    min-height: 112px;
+    padding: 1rem;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    text-align: center;
+    cursor: pointer;
+    transition:
+      border-color 0.2s,
+      background-color 0.2s,
+      transform 0.2s;
+  }
+  .drop:hover,
+  .drop.is-over,
+  .drop:has(input:focus-visible) {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .drop.is-over {
+    transform: scale(1.01);
+  }
+  .drop input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+  .drop :global(svg) {
+    width: 26px;
+    height: 26px;
+    margin-bottom: 0.2rem;
+    color: var(--accent);
+  }
+  .drop__pick {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .drop__hint {
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+
+  .samples {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem;
+  }
+  .sample {
+    position: relative;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: #000;
+    cursor: pointer;
+    box-shadow: 0 0 0 1px var(--border);
+    transition: box-shadow 0.2s;
+  }
+  .sample img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    object-fit: cover;
+    transition:
+      filter 0.35s,
+      transform 0.35s;
+  }
+  /* A hint of what the model does: hovering lifts the dark sample. */
+  .sample:hover img,
+  .sample:focus-visible img {
+    filter: brightness(1.8);
+  }
+  .sample:focus-visible {
+    outline: none;
+  }
+  .sample:hover,
+  .sample:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  .sample[aria-pressed='true'] {
+    box-shadow:
+      0 0 0 2px var(--bg-elev),
+      0 0 0 4px var(--accent);
+  }
+
+  /* Model picker: pills that size to their names and wrap, with what each learned as a small tag. */
+  /* One row; when the models don't fit it scrolls sideways (drag, swipe or wheel). */
+  .picks-row {
+    position: relative;
+  }
+  .picks {
+    display: flex;
+    gap: 0.4rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-behavior: smooth;
+    padding: 2px;
+    margin: -2px;
+  }
+  .picks::-webkit-scrollbar {
+    display: none;
+  }
+  .pick {
+    flex-shrink: 0;
+  }
+  .picks-row.can-prev .picks {
+    mask-image: linear-gradient(90deg, transparent, #000 1.25rem);
+  }
+  .picks-row.can-next .picks {
+    mask-image: linear-gradient(90deg, #000 calc(100% - 1.25rem), transparent);
+  }
+  .picks-row.can-prev.can-next .picks {
+    mask-image: linear-gradient(90deg, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent);
+  }
+  .pick {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 36px;
+    padding: 0 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    cursor: pointer;
+    transition:
+      background-color 0.2s,
+      border-color 0.2s;
+  }
+  .pick input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .pick__name {
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .pick__tag {
+    padding: 0.05rem 0.4rem;
+    border-radius: 999px;
+    background: var(--bg-elev);
+    font-size: 0.72rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pick__stars {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pick__stars :global(svg) {
+    width: 0.8rem;
+    height: 0.8rem;
+    color: #e3b341;
+  }
+  .pick:hover {
+    border-color: var(--border-strong);
+  }
+  .pick:has(input:checked) {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .pick:has(input:checked) .pick__name {
+    color: var(--accent);
+  }
+  .pick:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .pick:has(input:disabled) {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  /* Segmented resolution switch (radio buttons). */
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px;
+    border-radius: calc(var(--radius-sm) + 4px);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .seg__opt {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 0.05rem;
+    padding: 0.45rem 0.25rem;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition:
+      background-color 0.2s,
+      box-shadow 0.2s,
+      color 0.2s;
+  }
+  .seg__opt input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .seg__name {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .seg__px {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+  .seg__opt:hover .seg__name {
+    color: var(--text);
+  }
+  .seg__opt:has(input:checked) {
+    background: var(--bg-elev);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.08),
+      0 2px 8px rgb(0 0 0 / 0.06);
+  }
+  .seg__opt:has(input:checked) .seg__name {
+    color: var(--accent);
+  }
+  .seg__opt:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .work__actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .work__actions [data-run] {
+    flex: 1;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .work__actions [data-save] {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .work__actions [hidden] {
+    display: none;
+  }
+  .work__actions .btn[disabled] {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  /* ---- Stage */
+  .work__view {
+    display: grid;
+    gap: 0.65rem;
+    min-width: 0;
+  }
+  .stage {
+    position: relative;
+    width: min(100%, calc(66svh * var(--ratio, 1.5)));
+    aspect-ratio: var(--ratio, 1.5);
+    margin-inline: auto;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background:
+      radial-gradient(circle at 50% 45%, rgb(255 196 92 / 0.1), transparent 55%),
+      #0b1020;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+    transition: aspect-ratio 0.3s;
+  }
+  .stage[data-state='empty'] {
+    --ratio: 1.5;
+  }
+  .stage__empty,
+  .stage__preview,
+  .stage__hud {
+    position: absolute;
+    inset: 0;
+    transition: opacity 0.35s;
+  }
+  .stage__empty {
+    display: grid;
+    place-items: center;
+    background-image: radial-gradient(rgb(255 255 255 / 0.08) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .stage__orb {
+    display: grid;
+    place-items: center;
+    width: 76px;
+    height: 76px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(255 200 100 / 0.25), rgb(255 200 100 / 0.04) 70%);
+    color: #ffc864;
+  }
+  .stage__orb :global(svg) {
+    width: 34px;
+    height: 34px;
+  }
+  .stage:not([data-state='empty']) .stage__empty,
+  .stage[data-state='empty'] .stage__preview,
+  .stage[data-state='done'] .stage__preview,
+  .stage:not([data-state='busy']) .stage__hud {
+    opacity: 0;
+    visibility: hidden;
+  }
+  .stage__preview canvas {
+    width: 100%;
+    height: 100%;
+  }
+  /* While the model runs: the photo breathes a little brighter, and a beam of light sweeps across. */
+  .stage[data-state='busy'] .stage__preview canvas {
+    filter: brightness(1.25);
+  }
+  .stage__scan {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background: linear-gradient(
+      100deg,
+      transparent 30%,
+      rgb(255 236 200 / 0.04) 42%,
+      rgb(255 240 215 / 0.14) 50%,
+      rgb(255 236 200 / 0.04) 58%,
+      transparent 70%
+    );
+    background-size: 250% 100%;
+    mix-blend-mode: screen;
+  }
+  .stage[data-state='busy'] .stage__scan {
+    opacity: 1;
+    animation: sweep 3s ease-in-out infinite;
+  }
+  .stage__hud {
+    inset: auto 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem 0.6rem;
+    padding: 2.5rem 1rem 1rem;
+    background: linear-gradient(transparent, rgb(5 9 18 / 0.75));
+    color: #fff;
+    font-size: 0.88rem;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  }
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgb(255 255 255 / 0.3);
+    border-top-color: #ffc864;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  .stage__bar {
+    flex-basis: 100%;
+    max-width: 260px;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: rgb(255 255 255 / 0.2);
+  }
+  .stage__bar[hidden] {
+    display: none;
+  }
+  .stage__bar span {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, #ffb347, #ffe08a);
+    transform-origin: left;
+    transform: scaleX(var(--p, 0));
+    transition: transform 0.15s linear;
+  }
+  .stage .ba {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    animation: fade-in 0.4s ease-out;
+  }
+  .work__status {
+    min-height: 1.5em;
+    color: var(--text-2);
+    font-size: 0.9rem;
+    text-align: center;
+  }
+  .stage[data-state='busy'] + .work__status {
+    visibility: hidden;
+  }
+  .work__status:empty {
+    display: none;
+  }
+  .work__status[data-tone='error'] {
+    color: #e5484d;
+  }
+
+  /* ---- Vehicle tracking: the frames stay as they are while cars get boxed one frame at a time. */
+  .stage--track[data-state='busy'] .stage__preview canvas {
+    filter: none;
+  }
+  .stage--track .stage__hud {
+    padding-top: 1.75rem;
+  }
+  .samples--wide {
+    grid-template-columns: 1fr;
+  }
+  .sample--wide {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.35rem 0.75rem 0.35rem 0.35rem;
+    background: var(--surface-2);
+    text-align: start;
+  }
+  .sample--wide img {
+    border-radius: calc(var(--radius-sm) - 2px);
+  }
+  .sample--wide img {
+    flex: 0 0 auto;
+    width: 96px;
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+  .sample__caption {
+    color: var(--text-2);
+    font-size: 0.84rem;
+    line-height: 1.4;
+  }
+  /* The rate picker stays put; for the 1 fps sample frames it shows 1 fps, greyed out. */
+  .rate[data-locked='true'] .seg {
+    opacity: 0.5;
+  }
+  .drop.is-disabled {
+    pointer-events: none;
+    opacity: 0.6;
+  }
+  .player {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    width: min(100%, calc(66svh * var(--ratio, 1.5)));
+    margin-inline: auto;
+  }
+  .player[hidden] {
+    display: none;
+  }
+  .player__play {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface-2);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .player__play:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .player__seek:disabled {
+    cursor: default;
+  }
+  .player__seek:disabled::-webkit-slider-thumb {
+    opacity: 0;
+  }
+  .player__seek:disabled::-moz-range-thumb {
+    opacity: 0;
+  }
+  .player__play:not(:disabled):hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .player__play :global(svg) {
+    width: 16px;
+    height: 16px;
+  }
+  .player__play[data-playing='true'] :global(.player__icon--play),
+  .player__play[data-playing='false'] :global(.player__icon--pause) {
+    display: none;
+  }
+  /* The timeline: one bar per frame, as tall as the number of cars in it; played frames light up. */
+  .player__track {
+    position: relative;
+    flex: 1 1 160px;
+    min-width: 0;
+    height: 36px;
+  }
+  .player__wave {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .player__seek {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    appearance: none;
+  }
+  .player__seek::-webkit-slider-runnable-track {
+    height: 100%;
+    background: transparent;
+  }
+  .player__seek::-moz-range-track {
+    height: 100%;
+    background: transparent;
+  }
+  .player__seek::-webkit-slider-thumb {
+    width: 4px;
+    height: 36px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent);
+    appearance: none;
+  }
+  .player__seek::-moz-range-thumb {
+    width: 4px;
+    height: 36px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+  .player__seek:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+  .player__meta {
+    flex: 0 1 auto;
+    margin-inline-start: auto;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+
+  @keyframes sweep {
+    from {
+      background-position: 120% 0;
+    }
+    to {
+      background-position: -20% 0;
+    }
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stage[data-state='busy'] .stage__scan,
+    .stage .ba {
+      animation: none;
+    }
+    .spinner {
+      animation-duration: 2s;
+    }
+  }
+
+  /* ---- Before / after slider (same behaviour as the thesis demo) */
+  .ba {
+    overflow: hidden;
+    user-select: none;
+    touch-action: pan-y;
+  }
+  .ba[hidden] {
+    display: none;
+  }
+  .ba__img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .ba__before {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(0 calc(100% - var(--pos)) 0 0);
+  }
+  .ba__line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--pos);
+    width: 2px;
+    translate: -50% 0;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
+    pointer-events: none;
+  }
+  .ba__knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.92);
+    color: #0b1424;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+  }
+  .ba__knob :global(svg) {
+    width: 20px;
+    height: 20px;
+  }
+  .ba:has(.ba__range:focus-visible) .ba__knob {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .ba__label {
+    position: absolute;
+    top: 0.75rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 6px;
+    background: rgb(5 9 18 / 0.6);
+    color: #fff;
+    font-size: 0.76rem;
+    pointer-events: none;
+  }
+  .ba__label--before {
+    left: 0.75rem;
+  }
+  .ba__label--after {
+    right: 0.75rem;
+  }
+  .ba__range {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+    appearance: none;
+  }
+  .ba__range::-webkit-slider-thumb {
+    appearance: none;
+    width: 44px;
+    height: 100vh;
+  }
+  .ba__range::-moz-range-thumb {
+    width: 44px;
+    height: 100vh;
+    border: 0;
+  }
+
+  /* Phones: the picture first. Tabs in one swipeable row, a short lead, the stage straight under
+     the title, then the controls in a compact column. */
+  @media (max-width: 860px) {
+    .work__tabs {
+      flex-wrap: nowrap;
+      gap: 0.4rem;
+      padding-bottom: 0.9rem;
+      overflow-x: auto;
+      scrollbar-width: none;
+      mask-image: linear-gradient(90deg, #000 calc(100% - 2rem), transparent);
+    }
+    .work__tabs::-webkit-scrollbar {
+      display: none;
+    }
+    .work__tab {
+      flex-shrink: 0;
+    }
+    .work__head {
+      gap: 0.5rem;
+    }
+    .work__lead {
+      display: -webkit-box;
+      min-height: 0;
+      overflow: hidden;
+      font-size: 0.9rem;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+    }
+    .work__body {
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+    .work__view {
+      order: -1;
+    }
+    .work__panel {
+      gap: 1rem;
+    }
+    .drop {
+      grid-auto-flow: column;
+      justify-content: center;
+      gap: 0.5rem;
+      min-height: 0;
+      padding: 0.7rem 1rem;
+    }
+    .drop__hint {
+      display: none;
+    }
+    .samples--wide {
+      grid-template-columns: 1fr 1fr;
+    }
+    .sample--wide {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.35rem;
+      padding: 0.3rem 0.3rem 0.45rem;
+    }
+    .sample--wide img {
+      width: 100%;
+    }
+    .sample__caption {
+      font-size: 0.76rem;
+    }
+  }
+</style>

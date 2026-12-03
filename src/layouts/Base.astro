@@ -379,10 +379,7 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
         },
         true,
       );
-      // Dragging the thesis restoration before/after slider.
-      document.addEventListener('input', (e) => {
-        if ((e.target as Element).matches?.('.ba__range')) track('restore');
-      });
+      // (The Restorer badge is reported by the AI Lab page when a model finishes a run.)
       // Theme changes on a page with its own sunrise / moonlit scene (the personal hero).
       document.addEventListener('click', (ev) => {
         if (!(ev.target as Element).closest?.('[data-theme-toggle]') || !document.querySelector('[data-theme-scene]')) return;

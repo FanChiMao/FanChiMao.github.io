@@ -29,5 +29,6 @@
   "extraImage": {
     "src": "papers/thesis/award.jpg",
     "thumb": "papers/thesis/award-folder.webp"
-  }
+  },
+  "lab": ["brighten/thesis-lowlight", "dehaze/thesis-dehaze", "denoise/thesis-denoise-real", "derain/thesis-rainstreak", "deblur/thesis-deblur", "retouch/thesis-retouch"]
 }

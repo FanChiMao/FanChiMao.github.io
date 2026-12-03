@@ -23,6 +23,7 @@ for (const c of items) {
     certificates.set(c.id, img.src);
   }
 }
+import LabTry from '@/components/lab/LabTry.astro';
 ---
 
 <section class="section" id="competitions">
@@ -68,6 +69,7 @@ for (const c of items) {
                     {t.publications.certificate}
                   </a>
                 )}
+                {data.lab && <LabTry {lang} lab={data.lab} />}
                 {data.video && (
                   <a class="btn btn--sm" href={`https://www.youtube.com/watch?v=${data.video}`} data-video={data.video} data-title={data.title[lang]}>
                     <Icon name="lucide:play" />

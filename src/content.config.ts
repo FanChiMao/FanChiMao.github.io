@@ -63,6 +63,8 @@ const competitions = defineCollection({
     /** Photos; without them the card shows an icon placeholder. */
     images: z.array(asset).optional(),
     icon: z.string().optional(),
+    /** AI Lab tools that run this work in the browser: "tool" or "tool/model". */
+    lab: z.array(z.string()).optional(),
   }),
 });
 
@@ -87,6 +89,8 @@ const publications = defineCollection({
     /** Animated preview served from /public */
     media: z.string().optional(),
     extraImage: z.object({ src: asset, thumb: asset }).optional(),
+    /** AI Lab tools that run this work in the browser: "tool" or "tool/model" (the model preselected). */
+    lab: z.array(z.string()).optional(),
   }),
 });
 

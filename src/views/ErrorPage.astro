@@ -57,6 +57,14 @@ const i18n = Object.fromEntries(
     <link rel="icon" href="/icon.png" type="image/png" />
     <meta name="theme-color" content="#060a14" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f5f7fb" media="(prefers-color-scheme: light)" />
+    {
+      code === 404 && (
+        <script is:inline>
+          // Addresses are lower case: /AILab/ and the like find their page.
+          if (/[A-Z]/.test(location.pathname)) location.replace(location.pathname.toLowerCase() + location.search + location.hash);
+        </script>
+      )
+    }
     <script is:inline>
       (() => {
         const d = document.documentElement;

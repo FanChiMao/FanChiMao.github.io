@@ -1,0 +1,30 @@
+---
+/**
+ * "Try it online" on a publication or competition card: one button into the AI Lab. Entries are
+ * "tool" or "tool/model"; the button opens the first one (that tool, with that model chosen).
+ */
+import { Icon } from 'astro-icon/components';
+import { localePath, ui, type Locale } from '@/i18n/ui';
+
+interface Props {
+  lang: Locale;
+  lab: string[];
+}
+const { lang, lab } = Astro.props;
+---
+
+<a class="btn btn--sm lab-try" href={`${localePath(lang, '/ailab/')}#${lab[0]}`}>
+  <Icon name="lucide:flask-conical" />
+  {ui[lang].publications.try}
+</a>
+
+<style>
+  .lab-try {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .lab-try:hover {
+    border-color: var(--accent);
+  }
+</style>

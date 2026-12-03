@@ -19,6 +19,8 @@ export default defineConfig({
   trailingSlash: 'ignore',
   compressHTML: true,
   build: { format: 'directory' },
+  // The AI Lab worker loads ONNX Runtime with import(): keep workers as ES modules in the build too.
+  vite: { worker: { format: 'es' } },
   integrations: [
     icon({ include: { lucide: ['*'], mdi: ['github', 'linkedin', 'facebook', 'instagram', 'youtube', 'skateboarding'] } }),
     sitemap({
