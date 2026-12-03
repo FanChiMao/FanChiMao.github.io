@@ -272,6 +272,7 @@ const jsonLd = {
           </div>
         </li>
       </ul>
+      <p class="lab__mobile" data-mobile-note hidden><Icon name="lucide:monitor-smartphone" />{t.mobileNote}</p>
     </header>
 
     <section class="container" aria-label={t.title}>
@@ -590,6 +591,13 @@ const jsonLd = {
   import { track } from '@/lib/passport';
   import RestoreWorker from '@/lib/lab/restore.worker.ts?worker';
   import { setupTrack, type TrackConfig } from '@/lib/lab/track-ui';
+  import { begin, end, isMobile, mode, recover } from '@/lib/lab/guard';
+
+  // The "a computer is recommended" note, for phones and tablets.
+  onPage(() => {
+    const note = document.querySelector<HTMLElement>('[data-mobile-note]');
+    if (note) note.hidden = !isMobile();
+  });
 
   type ModelConfig = { mul: number; fp16: string; w16: string; tile?: number };
   type ToolConfig = { suffix: string; run: string; after: string; running: string; models: Record<string, ModelConfig> };
@@ -662,9 +670,11 @@ const jsonLd = {
       requestAnimationFrame(() => fitRows());
     };
 
+    // Did the last run take the tab down? Then this page runs lighter (lib/lab/guard.ts).
+    const crashed = recover();
+    const i18n: Record<string, string> = JSON.parse(root.dataset.i18n!);
     const msg = (key: string, vars: Record<string, string | number> = {}) => {
-      const all: Record<string, string> = JSON.parse(root.dataset.i18n!);
-      return all[key].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+      return i18n[key].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
     };
     const say = (text: string, tone: '' | 'error' = '') => {
       statusEl.textContent = text;
@@ -684,7 +694,7 @@ const jsonLd = {
 
     let backend = '';
     // Only the slow path is worth a word: on the processor a run takes much longer.
-    const backendNote = () => (backend === 'wasm' ? msg('cpu') : '');
+    const backendNote = () => (mode('restore').cpu ? msg('crashedCpu') : backend === 'wasm' ? msg('cpu') : '');
     (async () => {
       try {
         const adapter = await (navigator as any).gpu?.requestAdapter();
@@ -697,6 +707,7 @@ const jsonLd = {
     // ---- The photo: scaled so its longest side fits the chosen size, padded to the model's multiple.
     let image: HTMLImageElement | null = null;
     let objectUrl = '';
+    let photoUrl = ''; // the reader's own photo, released when another one replaces it
     let baseName = 'photo';
     const load = (src: string) =>
       new Promise<HTMLImageElement>((resolve, reject) => {
@@ -723,16 +734,27 @@ const jsonLd = {
       runBtn.disabled = false;
       setState('ready');
     };
+    // Nothing changes while a model runs: the result must belong to the photo on the stage.
     const choose = async (src: string, name: string, from?: HTMLButtonElement) => {
-      baseName = name.replace(/\.[^.]+$/, '') || 'photo';
-      root.querySelectorAll('[data-sample]').forEach((b) => b.setAttribute('aria-pressed', String(b === from)));
+      if (busy) return;
+      const own = src.startsWith('blob:');
       try {
-        image = await load(src);
+        const img = await load(src);
+        if (busy) throw new Error('busy');
+        image = img;
+        if (photoUrl && photoUrl !== src) URL.revokeObjectURL(photoUrl);
+        photoUrl = own ? src : '';
+        baseName = name.replace(/\.[^.]+$/, '') || 'photo';
+        root.querySelectorAll('[data-sample]').forEach((b) => b.setAttribute('aria-pressed', String(b === from)));
         showPhoto();
         say(backendNote());
-      } catch {
-        say(msg('notImage'), 'error');
+      } catch (err) {
+        if (own) URL.revokeObjectURL(src);
+        if ((err as Error).message !== 'busy') say(msg('notImage'), 'error');
       }
+    };
+    const chooseFile = (file: File | undefined) => {
+      if (file && !busy) void choose(URL.createObjectURL(file), file.name);
     };
 
     const prepare = (img: HTMLImageElement, max: number, mul: number, least = 0) => {
@@ -766,11 +788,19 @@ const jsonLd = {
     let size = { w: 0, h: 0 };
     const stopTicker = () => clearInterval(ticker);
     // One job at a time: the tool tabs wait too, so a model never changes under a running job.
+    const samples = [...root.querySelectorAll<HTMLButtonElement>('[data-sample]')];
+    const drop = $<HTMLElement>('[data-drop]');
     const setBusy = (on: boolean) => {
       busy = on;
       runBtn.disabled = on;
       tabs.forEach((b) => (b.disabled = on));
       modelPicks.forEach((r) => (r.disabled = on));
+      samples.forEach((b) => (b.disabled = on));
+      fileInput.disabled = on;
+      drop.classList.toggle('is-disabled', on);
+      // Marked as running until it ends: if the browser closes the tab meanwhile, the next load knows.
+      if (on) begin('restore');
+      else end();
     };
 
     // ---- Vehicle tracking: its own panel; while it runs, the tabs wait like they do for a photo.
@@ -868,7 +898,10 @@ const jsonLd = {
       setBusy(true);
       // The last result belongs to the last photo or size: put it away until the new one is ready.
       save.hidden = true;
-      const p = prepare(image, chosenSize(), current().mul, current().tile);
+      // Tiles on phones and after a crash, so the model never sees more than 256 x 256 at once.
+      const lighter = mode('restore');
+      const tile = current().tile ?? lighter.tile;
+      const p = prepare(image, chosenSize(), current().mul, tile);
       size = { w: p.w, h: p.h };
       stage.style.setProperty('--ratio', String(p.w / p.h));
       setState('busy');
@@ -883,7 +916,15 @@ const jsonLd = {
         worker.addEventListener('error', (e) => onMessage({ data: { type: 'error', id: job, message: e.message || 'worker failed', memory: false } } as MessageEvent<LabMessage>));
         worker.addEventListener('message', onMessage);
       }
-      const req: LabRequest = { type: 'run', id: ++job, models: current(), width: p.W, height: p.H, pixels: p.pixels };
+      const req: LabRequest = {
+        type: 'run',
+        id: ++job,
+        models: { ...current(), tile },
+        width: p.W,
+        height: p.H,
+        pixels: p.pixels,
+        backend: { noF16: lighter.noF16, cpu: lighter.cpu },
+      };
       worker.postMessage(req, [p.pixels.buffer]);
     };
 
@@ -1010,32 +1051,37 @@ const jsonLd = {
       'change',
       (e) => {
         const file = (e.target as HTMLInputElement).files?.[0];
-        if (file) choose(URL.createObjectURL(file), file.name);
+        chooseFile(file);
       },
       { signal },
     );
-    root.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach((b) =>
-      b.addEventListener('click', () => choose(b.dataset.sample!, b.dataset.name!, b), { signal }),
-    );
-    const drop = $<HTMLElement>('[data-drop]');
-    drop.addEventListener('dragover', (e) => (e.preventDefault(), drop.classList.add('is-over')), { signal });
+    samples.forEach((b) => b.addEventListener('click', () => choose(b.dataset.sample!, b.dataset.name!, b), { signal }));
+    drop.addEventListener('dragover', (e) => (e.preventDefault(), !busy && drop.classList.add('is-over')), { signal });
     drop.addEventListener('dragleave', () => drop.classList.remove('is-over'), { signal });
     drop.addEventListener(
       'drop',
       (e) => {
         e.preventDefault();
         drop.classList.remove('is-over');
-        const file = e.dataTransfer?.files[0];
-        if (file) choose(URL.createObjectURL(file), file.name);
+        chooseFile(e.dataTransfer?.files[0]);
       },
       { signal },
     );
     range.addEventListener('input', () => ba.style.setProperty('--pos', `${range.value}%`), { signal });
 
+    // After a crash, say why things now run differently (the tool's own status line).
+    if (crashed === 'restore') say(msg(mode('restore').cpu ? 'crashedCpu' : 'crashed'));
+    if (crashed === 'track') {
+      const line = trackRoot?.querySelector<HTMLElement>('[data-track-status]');
+      if (line) line.textContent = msg(mode('track').cpu ? 'crashedCpu' : 'crashed');
+    }
+
     signal.addEventListener('abort', () => {
       stopTicker();
+      if (busy && !trackPanel?.isBusy()) end(); // leaving the page mid-run is not a crash
       worker?.terminate();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
     });
   });
 </script>
@@ -1154,6 +1200,30 @@ const jsonLd = {
     width: 16px;
     height: 16px;
     color: var(--muted);
+  }
+  /* Phones and tablets only (the page script unhides it). */
+  .lab__mobile {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin: 1rem 0 0;
+    padding: 0.65rem 0.85rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    color: var(--text-2);
+    font-size: 0.86rem;
+    line-height: 1.55;
+  }
+  .lab__mobile[hidden] {
+    display: none;
+  }
+  .lab__mobile :global(svg) {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-top: 0.1rem;
+    color: var(--accent);
   }
 
   /* ---- Tool cards */

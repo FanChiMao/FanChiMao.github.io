@@ -8,6 +8,7 @@
 import type { TrackBox, TrackDetector, TrackMessage, TrackRequest } from './protocol';
 import type { ModelFiles } from './runtime';
 import TrackWorker from './track.worker.ts?worker';
+import { begin, end, mode } from './guard';
 
 export type TrackConfig = {
   /** The detectors to choose from, by id (the first is the default), and the ReID model. */
@@ -383,7 +384,17 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
         worker.addEventListener('message', onMessage);
         worker.addEventListener('error', (e) => waiting?.({ type: 'error', id: job, message: e.message || 'worker failed', memory: false }));
       }
-      const ready = await ask({ type: 'start', id: mine, models: { det: chosenDetector(), reid }, width: reader.width, height: reader.height });
+      // Marked as running until it ends: if the browser closes the tab meanwhile, the next load knows.
+      begin('track');
+      const { noF16, cpu } = mode('track');
+      const ready = await ask({
+        type: 'start',
+        id: mine,
+        models: { det: chosenDetector(), reid },
+        width: reader.width,
+        height: reader.height,
+        backend: { noF16, cpu },
+      });
       if (ready.type === 'error') throw Object.assign(new Error(ready.message), { memory: ready.memory });
       const keep = document.createElement('canvas');
       keep.width = reader.width;
@@ -423,6 +434,7 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
       setState(frames.length ? 'ready' : 'empty');
       if (frames.length) player.hidden = false;
     } finally {
+      end();
       reader?.done();
       setBusy(false);
       runBtn.disabled = !source;
@@ -430,8 +442,10 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
   };
 
   // ---- Choosing what to track. Nothing runs until the run button.
+  let picking = 0;
   const choose = async (next: Source) => {
     if (busy) return;
+    const mine = ++picking;
     pause();
     source = next;
     frames = [];
@@ -450,6 +464,8 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
         bmp = await r.next(0);
         r.done();
       }
+      // Another pick came in while this one was loading: that one gets the stage.
+      if (mine !== picking) return bmp.close();
       const size = fit(bmp.width, bmp.height);
       cv.width = size.w;
       cv.height = size.h;
@@ -458,6 +474,7 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
       stage.style.setProperty('--ratio', String(size.w / size.h));
       setState('ready');
     } catch {
+      if (mine !== picking) return;
       source = null;
       runBtn.disabled = true;
       setState('empty');
@@ -521,6 +538,7 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
   signal.addEventListener('abort', () => {
     pause();
     stopRequested = true;
+    if (busy) end(); // leaving the page mid-run is not a crash
     worker?.terminate();
   });
 

@@ -8,7 +8,7 @@
  *    (car, or car and bus), in input pixels. Any class counts as a vehicle, as in the repo.
  *  - ReID: `crops` Bx3x256x128, ImageNet-normalized RGB -> `features` Bx512.
  */
-import type { TrackMessage, TrackRequest } from './protocol';
+import type { BackendChoice, TrackMessage, TrackRequest } from './protocol';
 import { getOrt, isMemoryError, openSession } from './runtime';
 import { nms, Tracker, type Box, type Detection } from './tracker';
 
@@ -33,7 +33,7 @@ let score = 0.25;
 let tracker: Tracker | null = null;
 let job = 0;
 
-async function load(models: Extract<TrackRequest, { type: 'start' }>['models']) {
+async function load(models: Extract<TrackRequest, { type: 'start' }>['models'], choice: BackendChoice) {
   ort = await getOrt();
   const hooks = {
     backend: (ep: 'webgpu' | 'wasm') => post({ type: 'backend', ep }),
@@ -41,7 +41,8 @@ async function load(models: Extract<TrackRequest, { type: 'start' }>['models']) 
     prepare: () => post({ type: 'progress', stage: 'prepare', loaded: 0, total: 0 }),
   };
   // The small ReID model first, so the download bar then belongs to the big detector alone.
-  reidLoading ??= openSession(models.reid, hooks).then((r) => void (reid = r.session)).catch((err) => {
+  // (The backend choice only changes with a page load, after a crash, so it never outdates these.)
+  reidLoading ??= openSession(models.reid, hooks, choice).then((r) => void (reid = r.session)).catch((err) => {
     reidLoading = null;
     throw err;
   });
@@ -52,7 +53,7 @@ async function load(models: Extract<TrackRequest, { type: 'start' }>['models']) 
     detLoading = (async () => {
       await det?.release?.();
       det = null;
-      det = (await openSession(models.det, hooks)).session;
+      det = (await openSession(models.det, hooks, choice)).session;
     })().catch((err) => {
       detFor = '';
       throw err;
@@ -139,7 +140,7 @@ async function handle(req: TrackRequest) {
   if (req.type === 'start') {
     job = req.id;
     tracker = new Tracker(req.width, req.height);
-    await load(req.models); // the page sends one run at a time, so loads never overlap
+    await load(req.models, req.backend); // the page sends one run at a time, so loads never overlap
     score = req.models.det.score;
     post({ type: 'ready', id: req.id });
     return;

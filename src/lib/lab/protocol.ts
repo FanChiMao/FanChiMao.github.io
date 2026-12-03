@@ -9,7 +9,12 @@ export type LabRequest = {
   height: number;
   /** RGBA, width × height, padded to what the model needs (a multiple of its step, at least one tile). */
   pixels: Uint8ClampedArray<ArrayBuffer>;
+  /** The lighter modes after a crash (guard.ts). */
+  backend: BackendChoice;
 };
+
+/** fp32 maths even when the GPU has shader-f16, or the processor alone. */
+export type BackendChoice = { noF16: boolean; cpu: boolean };
 
 export type LabMessage =
   | { type: 'backend'; ep: 'webgpu' | 'wasm' }
@@ -19,7 +24,7 @@ export type LabMessage =
 
 /** Messages between the vehicle tracking tool and its worker (detector + ReID + tracker). */
 export type TrackRequest =
-  | { type: 'start'; id: number; models: { det: TrackDetector; reid: { fp16: string; w16: string } }; width: number; height: number }
+  | { type: 'start'; id: number; models: { det: TrackDetector; reid: { fp16: string; w16: string } }; width: number; height: number; backend: BackendChoice }
   | { type: 'frame'; id: number; index: number; frame: ImageBitmap };
 
 /** A detector: its two copies and the lowest score kept (the repo uses 0.25 for YOLOv9, 0.5 for YOLOv8). */

@@ -6,7 +6,7 @@
  * both 1x3xHxW in 0..1; runtime.ts picks its fp16 or w16 copy.
  * One session at a time: switching tools releases the last model's memory first.
  */
-import type { LabRequest, LabMessage } from './protocol';
+import type { BackendChoice, LabRequest, LabMessage } from './protocol';
 import { getOrt, isMemoryError, openSession, type Ep } from './runtime';
 
 const post = (m: LabMessage, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
@@ -15,9 +15,9 @@ let ort: any;
 let session: any = null;
 let ep: Ep = 'wasm';
 let loading: Promise<void> | null = null;
-let loadedFor = ''; // the fp16 URL that names the model in `session`
+let loadedFor = ''; // the fp16 URL and backend choice that name the model in `session`
 
-async function load(models: { fp16: string; w16: string }) {
+async function load(models: { fp16: string; w16: string }, choice: BackendChoice) {
   ort = await getOrt();
   if (session) {
     await session.release?.();
@@ -27,7 +27,7 @@ async function load(models: { fp16: string; w16: string }) {
     backend: (e) => post({ type: 'backend', ep: e }),
     download: (loaded, total) => post({ type: 'progress', stage: 'download', loaded, total }),
     prepare: () => post({ type: 'progress', stage: 'prepare', loaded: 0, total: 0 }),
-  }));
+  }, choice));
 }
 
 /** 1 in the middle, easing towards 0 at the edges, so overlapping tiles blend without seams. */
@@ -88,9 +88,10 @@ async function runTiled(input: Float32Array, w: number, h: number, tile: number)
 
 async function run(req: Extract<LabRequest, { type: 'run' }>) {
   // The page sends one job at a time, so a model switch never happens mid-run.
-  if (loadedFor !== req.models.fp16) {
-    loadedFor = req.models.fp16;
-    loading = load(req.models).catch((err) => {
+  const key = `${req.models.fp16} ${req.backend.noF16} ${req.backend.cpu}`;
+  if (loadedFor !== key) {
+    loadedFor = key;
+    loading = load(req.models, req.backend).catch((err) => {
       loadedFor = '';
       throw err;
     });

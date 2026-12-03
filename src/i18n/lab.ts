@@ -85,8 +85,14 @@ interface LabUi {
     failed: string;
     tooBig: string;
     notImage: string;
+    /** After a run took the tab down (out of memory): models now run in smaller tiles without fp16. */
+    crashed: string;
+    /** After that crashed too: models now run on the processor. */
+    crashedCpu: string;
   };
   chips: { local: string; private: string; open: string };
+  /** Shown on phones and tablets only. */
+  mobileNote: string;
   /** The "how it works" note for technical readers under the header. */
   how: { summary: string; items: string[] };
 }
@@ -186,8 +192,11 @@ const en: LabUi = {
     failed: 'That did not work: {n}',
     tooBig: 'Out of graphics memory. Try a lower resolution.',
     notImage: 'That file is not an image this browser can open.',
+    crashed: 'The last run closed this page, most likely out of memory, so models now run in smaller pieces.',
+    crashedCpu: 'This page closed again while running, so models now run on the processor: slower, but steadier.',
   },
   chips: { local: 'Runs locally', private: 'Nothing uploaded', open: 'Open source' },
+  mobileNote: 'A computer is recommended. Phones have much less memory for these models, so a run can be slow or the browser may close the page.',
   how: {
     summary: "How it works",
     items: [
@@ -195,7 +204,7 @@ const en: LabUi = {
       "With WebGPU the model runs on your graphics card. If the GPU supports shader-f16, weights and math are fp16 (reductions and softmax stay fp32 for accuracy); otherwise a copy with fp16 weights and fp32 math is used.",
       "Without WebGPU it falls back to WebAssembly on the CPU, with that same fp16 weight, fp32 math copy.",
       "Models download once from a CDN and stay in your browser's Cache Storage; your photos and videos never leave the device.",
-      "Models with a fixed input size (SUNet) process the photo in overlapping tiles blended back together; tracking runs detection, appearance features and Hungarian matching frame by frame.",
+      "Models with a fixed input size (SUNet), and every model on phones and tablets, process the photo in overlapping tiles blended back together; tracking runs detection, appearance features and Hungarian matching frame by frame.",
     ],
   },
 };
@@ -295,8 +304,11 @@ const zhTw: LabUi = {
     failed: '執行失敗：{n}',
     tooBig: '顯示卡記憶體不足，請改用較低的解析度。',
     notImage: '這個檔案不是瀏覽器能開啟的圖片。',
+    crashed: '上次執行時頁面被關閉了（多半是記憶體不足），現在改成切小塊執行。',
+    crashedCpu: '頁面執行時又被關閉了，現在改用處理器執行：比較慢，但比較穩定。',
   },
   chips: { local: '在本機執行', private: '不會上傳照片', open: '開放原始碼' },
+  mobileNote: '建議使用電腦瀏覽。手機能給模型的記憶體有限，執行可能較慢，或被瀏覽器強制關閉頁面。',
   how: {
     summary: "技術原理",
     items: [
@@ -304,7 +316,7 @@ const zhTw: LabUi = {
       "支援 WebGPU 時直接用你的顯示卡運算。GPU 支援 shader-f16 就以 fp16 權重與運算執行（加總與 softmax 保留 fp32 以維持精度），否則改用 fp16 儲存權重、fp32 運算的版本。",
       "不支援 WebGPU 時改用 CPU 上的 WebAssembly，同樣載入 fp16 權重、fp32 運算的版本。",
       "模型只從 CDN 下載一次，之後存在瀏覽器的 Cache Storage；照片與影片全程不會離開你的裝置。",
-      "輸入尺寸固定的模型（SUNet）會把照片切成互相重疊的小塊，處理後再融合；車輛追蹤則逐格執行偵測、外觀特徵擷取與匈牙利演算法配對。",
+      "輸入尺寸固定的模型（SUNet），以及在手機和平板上的所有模型，都會把照片切成互相重疊的小塊，處理後再融合；車輛追蹤則逐格執行偵測、外觀特徵擷取與匈牙利演算法配對。",
     ],
   },
 };
@@ -404,8 +416,11 @@ const zhCn: LabUi = {
     failed: '运行失败：{n}',
     tooBig: '显卡内存不足，请改用较低的分辨率。',
     notImage: '这个文件不是浏览器能打开的图片。',
+    crashed: '上次运行时页面被关闭了（多半是内存不足），现在改为切小块运行。',
+    crashedCpu: '页面运行时又被关闭了，现在改用处理器运行：比较慢，但更稳定。',
   },
   chips: { local: '在本机运行', private: '不会上传照片', open: '开源' },
+  mobileNote: '建议使用电脑浏览。手机能给模型的内存有限，运行可能较慢，或被浏览器强制关闭页面。',
   how: {
     summary: "技术原理",
     items: [
@@ -413,7 +428,7 @@ const zhCn: LabUi = {
       "支持 WebGPU 时直接用你的显卡运算。GPU 支持 shader-f16 就以 fp16 权重与运算执行（求和与 softmax 保留 fp32 以维持精度），否则改用 fp16 存储权重、fp32 运算的版本。",
       "不支持 WebGPU 时改用 CPU 上的 WebAssembly，同样加载 fp16 权重、fp32 运算的版本。",
       "模型只从 CDN 下载一次，之后存在浏览器的 Cache Storage；照片与视频全程不会离开你的设备。",
-      "输入尺寸固定的模型（SUNet）会把照片切成互相重叠的小块，处理后再融合；车辆追踪则逐帧执行检测、外观特征提取与匈牙利算法匹配。",
+      "输入尺寸固定的模型（SUNet），以及在手机和平板上的所有模型，都会把照片切成互相重叠的小块，处理后再融合；车辆追踪则逐帧执行检测、外观特征提取与匈牙利算法匹配。",
     ],
   },
 };
@@ -513,8 +528,11 @@ const ja: LabUi = {
     failed: 'うまくいきませんでした：{n}',
     tooBig: 'グラフィックスメモリが足りません。解像度を下げてください。',
     notImage: 'このファイルはブラウザで開ける画像ではありません。',
+    crashed: '前回の実行中にページが閉じられました（おそらくメモリ不足）。今は小さく分けて実行します。',
+    crashedCpu: '実行中にまたページが閉じられたため、今はプロセッサで実行します。遅くなりますが、より安定します。',
   },
   chips: { local: 'ローカルで実行', private: 'アップロードなし', open: 'オープンソース' },
+  mobileNote: 'パソコンでの利用をおすすめします。スマートフォンはモデルに使えるメモリが少なく、処理が遅くなったり、ブラウザがページを閉じたりすることがあります。',
   how: {
     summary: "技術的なしくみ",
     items: [
@@ -522,7 +540,7 @@ const ja: LabUi = {
       "WebGPU 対応環境ではグラフィックカードで計算します。GPU が shader-f16 に対応していれば重みと演算を fp16 で行い（総和や softmax は精度のため fp32）、非対応なら重みは fp16、演算は fp32 の版を使います。",
       "WebGPU 非対応の場合は CPU 上の WebAssembly に切り替え、同じく重み fp16、演算 fp32 の版を使います。",
       "モデルは CDN から一度だけダウンロードされ、ブラウザの Cache Storage に保存されます。写真や動画が端末の外に出ることはありません。",
-      "入力サイズが固定のモデル（SUNet）は写真を重なり合うタイルに分けて処理し、つなぎ合わせます。車両追跡ではフレームごとに検出、外観特徴の抽出、ハンガリアン法による対応付けを行います。",
+      "入力サイズが固定のモデル（SUNet）と、スマートフォンやタブレットでのすべてのモデルは、写真を重なり合うタイルに分けて処理し、つなぎ合わせます。車両追跡ではフレームごとに検出、外観特徴の抽出、ハンガリアン法による対応付けを行います。",
     ],
   },
 };
