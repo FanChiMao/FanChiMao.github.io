@@ -88,3 +88,24 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # After a push goes live, tell Bing (and the other IndexNow engines) which pages exist, so new
+  # and changed pages are picked up sooner; ChatGPT search draws on Bing's index. The key file
+  # public/<key>.txt proves the site is ours. A failure here never affects the deploy.
+  indexnow:
+    needs: deploy
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Submit the sitemap's URLs to IndexNow
+        env:
+          KEY: 73c175e68c016e817c850ed890d0bd4a
+        run: |
+          urls=$(curl -fsS https://52hzfan.com/sitemap-0.xml | grep -o '<loc>[^<]*</loc>' | sed 's/<\/\?loc>//g' | jq -R . | jq -s .)
+          [ "$(echo "$urls" | jq length)" -gt 0 ] || { echo "No URLs found in the sitemap"; exit 0; }
+          body=$(jq -n --arg key "$KEY" --argjson urls "$urls" \
+            '{host: "52hzfan.com", key: $key, keyLocation: "https://52hzfan.com/\($key).txt", urlList: $urls}')
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://api.indexnow.org/indexnow \
+            -H 'Content-Type: application/json; charset=utf-8' -d "$body")
+          echo "IndexNow answered $code for $(echo "$urls" | jq length) URLs"

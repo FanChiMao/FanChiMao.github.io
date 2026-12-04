@@ -100,7 +100,7 @@ interface LabUi {
 const en: LabUi = {
   meta: {
     title: 'AI Lab',
-    description: 'Image restoration models from my research, running in your browser with WebGPU. Your photos never leave your device.',
+    description: 'Try my image restoration and vehicle tracking models live: brighten, dehaze, denoise, derain, deblur and retouch photos, or track cars in low-frame-rate video. Runs on your device with WebGPU; nothing is uploaded.',
   },
   kicker: '52Hz AI Lab',
   title: 'AI Lab',
@@ -212,7 +212,7 @@ const en: LabUi = {
 const zhTw: LabUi = {
   meta: {
     title: 'AI 實驗室',
-    description: '我研究中的影像修復模型，透過 WebGPU 直接在你的瀏覽器裡執行，照片不會離開你的裝置。',
+    description: '線上試用我設計的影像修復與車輛追蹤模型：暗光提亮、去霧、去噪、去雨、去模糊、自動修圖，以及低幀率影片的車輛追蹤。透過 WebGPU 在你的裝置上推論，照片與影片不會上傳。',
   },
   kicker: '52Hz AI Lab',
   title: 'AI 實驗室',
@@ -324,7 +324,7 @@ const zhTw: LabUi = {
 const zhCn: LabUi = {
   meta: {
     title: 'AI 实验室',
-    description: '我研究中的图像修复模型，通过 WebGPU 直接在你的浏览器里运行，照片不会离开你的设备。',
+    description: '在线试用我设计的图像修复与车辆追踪模型：暗光增强、去雾、去噪、去雨、去模糊、自动修图，以及低帧率视频的车辆追踪。通过 WebGPU 在你的设备上推理，照片与视频不会上传。',
   },
   kicker: '52Hz AI Lab',
   title: 'AI 实验室',
@@ -436,7 +436,7 @@ const zhCn: LabUi = {
 const ja: LabUi = {
   meta: {
     title: 'AI ラボ',
-    description: '研究で作った画像復元モデルを、WebGPU でブラウザの中だけで動かします。写真が端末の外に出ることはありません。',
+    description: '私が設計した画像復元と車両追跡のモデルをその場で試せます。暗所補正、霧除去、ノイズ除去、雨除去、ブレ補正、自動レタッチ、低フレームレート動画の車両追跡。WebGPU で端末上で推論し、写真や動画はアップロードされません。',
   },
   kicker: '52Hz AI Lab',
   title: 'AI ラボ',
