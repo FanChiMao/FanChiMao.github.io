@@ -58,12 +58,18 @@ const unlisted = posts.map((post) => post.id).filter((id) => !(AJIE_POST_IDS as 
 if (unlisted.length) throw new Error(`Add these Ajie post IDs to src/data/ajie-posts.ts (and redeploy the stats Worker): ${unlisted.join(', ')}`);
 /** Thumbnail: the first photo, or the poster of the first clip. */
 const thumbOf = (m: (typeof posts)[number]['data']['media'][number]) => (m.type === 'image' ? m.src : m.poster);
+/** Whole years from an ISO date to a day (UTC calendar days). */
+const ageOn = (born: string, at: Date) => {
+  const [y, m, d] = born.split('-').map(Number);
+  const before = at.getUTCMonth() + 1 < m || (at.getUTCMonth() + 1 === m && at.getUTCDate() < d);
+  return at.getUTCFullYear() - y - (before ? 1 : 0);
+};
 const facts = [
   { label: p.ajie.posts, value: String(posts.length) },
   ajieProfile.adopted && { label: p.ajie.adopted, value: day(ajieProfile.adopted) },
-  ajieProfile.born && { label: p.ajie.born, value: day(ajieProfile.born) },
+  ajieProfile.born && { label: p.ajie.age, value: p.ajie.years(ageOn(ajieProfile.born, new Date())), born: ajieProfile.born },
   ajieProfile.sex && { label: p.ajie.sexLabel, value: p.ajie.sex[ajieProfile.sex], sex: ajieProfile.sex },
-].filter(Boolean) as { label: string; value: string; sex?: 'male' | 'female' }[];
+].filter(Boolean) as { label: string; value: string; sex?: 'male' | 'female'; born?: string }[];
 const bio = pick(ajieProfile.bio);
 const archive = pick(ajieProfile.archive);
 const ig = ajieProfile.instagram;
@@ -147,7 +153,7 @@ for (const i of byDate) {
                       <Icon name={f.sex === 'male' ? 'lucide:mars' : 'lucide:venus'} />
                     </span>
                   )}
-                  {f.value}
+                  {f.born ? <span data-age={f.born} data-age-text={p.ajie.years(99).replace('99', '{n}')}>{f.value}</span> : f.value}
                 </dd>
               </div>
             ))
@@ -466,6 +472,13 @@ for (const i of byDate) {
         const v = localStorage.getItem('ajie:view:v1');
         if (v === 'calendar' || v === 'timeline') root.dataset.view = v;
       } catch {}
+      // ---- His age as of today (the build may be days old; it turns over on his birthday).
+      root.querySelectorAll<HTMLElement>('[data-age]').forEach((el) => {
+        const [y, m, d] = el.dataset.age!.split('-').map(Number);
+        const now = new Date();
+        const age = now.getFullYear() - y - (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d) ? 1 : 0);
+        el.textContent = el.dataset.ageText!.replace('{n}', String(age));
+      });
       // ---- Pixel Ajie (loaded only when on; off by default for reduced motion; remembered).
       let pet: Pet | null = null;
       const petBtn = root.querySelector<HTMLButtonElement>('[data-pet-toggle]');

@@ -7,7 +7,7 @@ import type { Locale } from '@/i18n/ui';
 export const ajieProfile: {
   /** ISO date, e.g. '2023-05-20'. */
   adopted: string | null;
-  /** ISO date or a year, e.g. '2022' when the exact day is unknown. */
+  /** ISO date; shown as his age in years (an estimate is fine). */
   born: string | null;
   /** 'male' or 'female'; shown as a small symbol next to the name. */
   sex: 'male' | 'female' | null;
@@ -20,8 +20,8 @@ export const ajieProfile: {
 } = {
   adopted: '2025-10-04',
   sex: 'male',
-  // Estimated from tooth wear (3 to 7 years old when adopted); counted as 7.
-  born: '2018',
+  // Estimated from tooth wear (3 to 7 years old when adopted); counted as 7, with his adoption day as birthday.
+  born: '2018-10-04',
   // Same voice as the Instagram profile (@ajie.archive): "一隻橘貓 / 領養於 2025.10 / 記錄平凡但深刻的回憶".
   bio: {
     en: 'An orange tabby adopted from the Taipei City Animal Shelter. Ordinary days, deeply remembered.',
