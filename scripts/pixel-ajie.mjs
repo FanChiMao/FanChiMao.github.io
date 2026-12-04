@@ -17,8 +17,11 @@ import sharp from 'sharp';
 import os from 'node:os';
 import path from 'node:path';
 
-const COLS = 6, F = 32;
-const FLOOR = 30; // lowest row the feet / belly sit on
+// DETAIL=3 keeps three times the detail: 96 px frames for the same 32-unit grid (the page reads the
+// frame size off the sheet's width). The drawn eyes survive at that size, so they are not redrawn.
+const DETAIL = Math.max(1, Math.round(Number(process.env.DETAIL ?? 1)));
+const COLS = 6, F = 32 * DETAIL;
+const FLOOR = 31 * DETAIL - 1; // lowest row the feet / belly sit on (row 30 of the 32-unit grid)
 // Frames per row (src/lib/ajie-pet/sprite.ts ANIMS): unused cells are left empty.
 const FRAMES = [4, 6, 4, 4, 4, 2, 3, 4, 2, 2, 4, 4, 4, 4];
 const ROWS = FRAMES.length;
@@ -229,7 +232,7 @@ cats.forEach((row, r) => {
     const at = (x, y) => (x >= 0 && x < F && y >= 0 && y < F ? cell[y * F + x] : null);
     for (let y = 0; y < F; y++)
       for (let x = 0; x < F; x++) if (at(x, y) && !at(x - 1, y) && !at(x + 1, y) && !at(x, y - 1) && !at(x, y + 1)) cell[y * F + x] = null;
-    if (!process.env.NO_EYES)
+    if (!process.env.NO_EYES && DETAIL === 1)
       crispEyes(
         cell,
         at,
@@ -252,7 +255,7 @@ cats.forEach((row, r) => {
 });
 
 const raw = { raw: { width: COLS * F, height: ROWS * F, channels: 4 } };
-await sharp(sheet, raw).png({ palette: true, colours: 24, dither: 0, compressionLevel: 9 }).toFile(out);
+await sharp(sheet, raw).png({ palette: true, colours: DETAIL === 1 ? 24 : 96, dither: 0, compressionLevel: 9 }).toFile(out);
 const preview = path.join(os.tmpdir(), 'pixel-ajie-preview.png'); // not next to the output: public/ is deployed
-await sharp(out).resize(COLS * F * 8, ROWS * F * 8, { kernel: 'nearest' }).flatten({ background: '#cfe3f0' }).png().toFile(preview);
+await sharp(out).resize(COLS * F * (8 / DETAIL), ROWS * F * (8 / DETAIL), { kernel: 'nearest' }).flatten({ background: '#cfe3f0' }).png().toFile(preview);
 console.log(`${path.basename(src)} (${W} × ${H}): ${bands.length} rows, ${s.toFixed(2)} source px per pixel → ${out} (${COLS * F} × ${ROWS * F}), preview ${preview}`);

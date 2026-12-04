@@ -4,8 +4,10 @@
  * He wanders, sits, grooms and falls asleep when nobody is around. Pet him (click / tap), pick him
  * up and drop him (drag), or click an empty spot and he comes over. The page tells him about likes,
  * view switches and opened posts (react); while a post is open he hops into it and sits on its
- * bottom edge, beside the like button. Near the top of the page he likes to rest on the Instagram
- * link (perch), now and then batting a paw at its icon, as if to say "click here". Only the cat itself takes pointer events, so the page
+ * bottom edge, beside the like button. He climbs onto things (spots): the Instagram link, where he
+ * bats a paw at its icon as if to say "click here", the music player, where he nods along while it
+ * plays, and the tops of the post tiles. When the mouse rests near him he stalks it and pounces. He
+ * remembers the visitor: shy the first time, overjoyed after a long absence. Only the cat itself takes pointer events, so the page
  * underneath stays usable; he is decorative (aria-hidden) and pauses while the tab is hidden.
  */
 import { ANIMS, FRAME, SHEET_SRC, buildSheet, type Anim } from './sprite';
@@ -16,7 +18,15 @@ export interface Pet {
   destroy(): void;
 }
 
-type Mode = 'idle' | 'walk' | 'run' | 'sit' | 'lie' | 'play' | 'stretch' | 'arch' | 'groom' | 'sleep' | 'jump' | 'happy' | 'held' | 'fall' | 'surprised';
+type Mode = 'idle' | 'walk' | 'run' | 'sit' | 'lie' | 'play' | 'stretch' | 'arch' | 'groom' | 'sleep' | 'jump' | 'happy' | 'held' | 'fall' | 'surprised' | 'stalk';
+/** Something he can sit on: the Instagram link, the music player's bar, a post tile. */
+type SpotKind = 'ig' | 'bgm' | 'tile';
+interface Spot {
+  el: HTMLElement;
+  kind: SpotKind;
+  /** Where along its top he sits (0 left, 1 right); the Instagram link uses its icon instead. */
+  at: number;
+}
 
 const ANIM_OF: Record<Mode, Anim> = {
   idle: 'idle',
@@ -34,13 +44,18 @@ const ANIM_OF: Record<Mode, Anim> = {
   happy: 'happy',
   held: 'held',
   surprised: 'surprised',
+  stalk: 'jump', // the crouch frame, wiggling
 };
 const FPS: Partial<Record<Anim, number>> = { idle: 2.5, walk: 10, run: 14, sit: 2.5, lie: 2, play: 3.5, stretch: 3, arch: 3, groom: 5, sleep: 1, happy: 8, held: 3, surprised: 6 };
 /** Elements a click on which is the page's business, not the cat's. */
 const INTERACTIVE = 'a,button,input,select,textarea,label,summary,video,audio,dialog,[role="button"],[contenteditable],.ajie-pet__cat';
-/** How far (sprite pixels) he sinks into the Instagram link when on it: the pill's rounded top would
- * otherwise leave a gap under him, as if he floated. */
-const PERCH_SINK = 3;
+/** How far (sprite pixels) he sinks into what he sits on: a pill's rounded top would otherwise leave
+ * a gap under him, as if he floated. */
+const SINK: Record<SpotKind, number> = { ig: 3, bgm: 3, tile: 1 };
+/** Remembers the visitor (last visit, number of visits) in localStorage. */
+const SEEN_KEY = 'ajie:pet:seen:v1';
+/** Away this long: a big welcome. */
+const LONG_AWAY = 3 * 24 * 3600_000;
 /** One pass of a stretch row (4 frames at 3 fps), so it plays once and does not start over. */
 const STRETCH_MS = 1300;
 const HEART = '<svg viewBox="0 0 7 6" shape-rendering="crispEdges"><path fill="#e2474f" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/><path fill="#ffb3b8" d="M1 1h1v1H1z"/></svg>';
@@ -61,7 +76,11 @@ const CSS = `
 `;
 
 export function startPet(opts: { meow: () => string; perch?: HTMLElement | null }): Pet {
-  const perch = opts.perch ?? null;
+  const igEl = opts.perch ?? null;
+  const bgmEl = () => document.querySelector<HTMLElement>('[data-bgm]');
+  const spot0 = (el: HTMLElement | null, kind: SpotKind): Spot | null => (el ? { el, kind, at: 0.5 } : null);
+  /** What he sits on now (perched) or is heading for. */
+  let spot: Spot | null = null;
   if (!document.getElementById('ajie-pet-css')) {
     const style = document.createElement('style');
     style.id = 'ajie-pet-css';
@@ -83,15 +102,24 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
   const g = canvas.getContext('2d')!;
 
   let sheet: CanvasImageSource = buildSheet();
+  // Sheet pixels per grid unit: 1 for the 32 px placeholder, more for a detailed drawn sheet, which
+  // is then scaled smoothly instead of as hard pixels.
+  let px = 1;
   if (SHEET_SRC) {
     const img = new Image();
-    img.onload = () => ((sheet = img), (drawn = ''));
+    img.onload = () => {
+      px = Math.max(1, Math.round(img.naturalWidth / (6 * FRAME)));
+      canvas.width = canvas.height = FRAME * px;
+      if (px > 1) canvas.style.imageRendering = 'auto';
+      sheet = img;
+      drawn = '';
+    };
     img.src = SHEET_SRC;
   }
 
   // ---- State. x: centre, y: height of the feet above the floor (px), facing: 1 right, -1 left.
   // room: the open post he is in (its bottom edge is his floor), or null for the page.
-  // perched: resting on top of the Instagram link (perch), scrolling with the page.
+  // perched: resting on a spot (see Spot), scrolling with the page (or fixed, on the music player).
   let room: HTMLElement | null = null;
   let perched = false;
   let scale = 3, size = FRAME * scale, k = 1;
@@ -103,18 +131,38 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
     x = clampX(x);
   };
   /** Where he may stand: the page's width, or the text side of an open post (clear of its corners and arrows). */
-  /** On the perch, his reaching paw (sprite column 9) comes down on the link's icon. */
-  const perchX = () => {
-    const icon = (perch!.querySelector('svg') ?? perch!).getBoundingClientRect();
-    return icon.left + icon.width / 2 - 9 * scale + size / 2;
+  /** Where he stands on a spot. On the Instagram link his reaching paw (sprite column 9) comes down on its icon. */
+  const spotX = (s: Spot) => {
+    if (s.kind === 'ig') {
+      const icon = (s.el.querySelector('svg') ?? s.el).getBoundingClientRect();
+      return icon.left + icon.width / 2 - 9 * scale + size / 2;
+    }
+    const r = s.el.getBoundingClientRect();
+    const lo = r.left + size * 0.35, hi = r.right - size * 0.35;
+    return lo < hi ? lo + s.at * (hi - lo) : (r.left + r.right) / 2;
   };
-  const perchVisible = () => {
-    if (!perch) return false;
-    const r = perch.getBoundingClientRect();
-    return r.width > 0 && r.top > 70 && r.bottom < innerHeight - 40;
+  const bgmOpen = () => !!bgmEl()?.querySelector<HTMLElement>('[data-bgm-panel]:not([hidden])');
+  const bgmPlaying = () => bgmEl()?.dataset.state === 'playing';
+  const visible = (s: Spot | null): s is Spot => {
+    if (!s || !s.el.isConnected) return false;
+    if (s.kind === 'bgm' && bgmOpen()) return false; // the open panel sits right above the bar
+    const r = s.el.getBoundingClientRect();
+    if (!(r.width > 0 && r.top > 70)) return false;
+    if (s.kind === 'bgm') return r.bottom <= innerHeight;
+    if (s.kind === 'tile') return r.top < innerHeight - 160; // a tall tile: its top edge in view is enough
+    return r.bottom < innerHeight - 40;
+  };
+  /** The spots in view: every tile (to drop him on one), or one of them at random (to pick where to go, the tiles together as likely as the link or the player). */
+  const spotsInView = (allTiles = false): Spot[] => {
+    const tiles = [...document.querySelectorAll<HTMLElement>('.ajie__tile')]
+      .map((el): Spot => ({ el, kind: 'tile', at: 0.15 + Math.random() * 0.7 }))
+      .filter(visible);
+    const pickTiles = allTiles ? tiles : tiles.length ? [tiles[Math.floor(Math.random() * tiles.length)]] : [];
+    const bar = bgmEl()?.querySelector<HTMLElement>('.bgm__bar') ?? null;
+    return [spot0(igEl, 'ig'), spot0(bar, 'bgm'), ...pickTiles].filter(visible);
   };
   const bounds = (): [number, number] => {
-    if (perched) return [perchX(), perchX()];
+    if (perched && spot) return [spotX(spot), spotX(spot)];
     if (!room) return [size * 0.4, innerWidth - size * 0.4];
     const box = (room.querySelector<HTMLElement>('.ajie-post__text') ?? room).getBoundingClientRect();
     const inset = 24;
@@ -128,17 +176,26 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
   /** Height of his floor above the bottom of the screen. */
   let lift = 0;
   const placeFloor = () => {
-    if (perched && perch) {
-      // In the page (absolute), so he scrolls with the link instead of trailing it a frame behind.
-      const r = perch.getBoundingClientRect();
+    if (perched && spot) {
+      const r = spot.el.getBoundingClientRect();
+      host.style.bottom = 'auto';
+      if (spot.kind === 'bgm') {
+        // The player is fixed to the screen, and so is he; above it (it is on a higher layer than he is).
+        host.style.position = 'fixed';
+        host.style.top = `${r.top + SINK.bgm * scale}px`;
+        host.style.zIndex = '71';
+        return;
+      }
+      // In the page (absolute), so he scrolls with it instead of trailing a frame behind.
       const base = getComputedStyle(document.body).position === 'static' ? -scrollY : document.body.getBoundingClientRect().top;
       host.style.position = 'absolute';
-      host.style.top = `${r.top - base + PERCH_SINK * scale}px`;
-      host.style.bottom = 'auto';
+      host.style.top = `${r.top - base + SINK[spot.kind] * scale}px`;
+      host.style.zIndex = '';
       return;
     }
     host.style.position = '';
     host.style.top = '';
+    host.style.zIndex = '';
     if (room && !room.hasAttribute('open')) return; // closing: keep the last edge (it has no box now)
     // In a post he stands on its bottom edge, or on top of its bottom bar (phones).
     const bar = room?.querySelector<HTMLElement>('.ajie-post__bar');
@@ -150,6 +207,8 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
   let mode: Mode = 'walk', since = 0, until = Infinity, target = 0;
   let then: (() => void) | null = null;
   let crouchUntil = 0, blinkUntil = 0, nextZ = 0;
+  /** Sideways speed in a jump (a pounce), px/s. */
+  let vx = 0;
   let lastTouch = performance.now();
   let pets: number[] = [];
   let drawn = '';
@@ -184,25 +243,28 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
   const wake = () =>
     set('stretch', STRETCH_MS, () => set('arch', STRETCH_MS, () => (perched ? rest(3000, 6000) : set('idle', rand(1500, 3000)))));
 
-  // ---- The perch (Instagram link).
-  const enterPerch = (from = 0) => {
-    if (!perch) return;
+  // ---- Spots (perches).
+  const enterPerch = (from = 0, s: Spot | null = spot) => {
+    if (!s) return;
+    spot = s;
     perched = true;
     room = null;
     if (host.parentElement !== document.body) document.body.append(host);
     resize();
     placeFloor();
-    x = perchX();
+    x = spotX(s);
     y = from;
     vy = 0;
+    vx = 0;
     if (from > 0) set('fall', Infinity, () => rest(4000, 8000));
     else rest(4000, 8000);
   };
-  /** Down to the floor of the screen, from wherever the link is (above the screen: drops in from the top). */
+  /** Down to the floor of the screen, from wherever the spot is (above the screen: drops in from the top). */
   const leavePerch = (next: (() => void) | null = null) => {
-    if (!perched || !perch) return;
-    const top = perch.getBoundingClientRect().top + PERCH_SINK * scale;
+    if (!perched || !spot) return;
+    const top = spot.el.getBoundingClientRect().top + SINK[spot.kind] * scale;
     perched = false;
+    spot = null;
     placeFloor();
     resize();
     y = Math.max(0, Math.min(innerHeight + size, innerHeight - top));
@@ -210,16 +272,23 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
     set('fall', Infinity, next);
   };
   let climbTo = 0;
-  /** A big jump up onto the link. */
+  /** A big jump up onto the spot. */
   const climb = () => {
-    if (!perch || !perchVisible()) return rest();
-    climbTo = innerHeight - perch.getBoundingClientRect().top;
+    if (!visible(spot)) return ((spot = null), rest());
+    climbTo = innerHeight - spot.el.getBoundingClientRect().top;
     jump(Math.sqrt(2 * 1600 * k * (climbTo + 30)) / k);
     climbing = true;
   };
   const perchDecide = () => {
     const quiet = performance.now() - lastTouch;
     const r = Math.random();
+    // On the player while the music plays: he sits and nods along, and dozes off sooner.
+    if (spot?.kind === 'bgm' && bgmPlaying()) {
+      if (quiet > 20_000 && r < 0.35) return set('sleep', rand(20_000, 40_000), wake);
+      if (r < 0.8) return set('sit', rand(5000, 10_000));
+      if (r < 0.9) return set('groom', rand(2500, 4000));
+      return leavePerch();
+    }
     if (quiet > 45_000 && r < 0.25) return set('sleep', rand(20_000, 40_000), wake);
     if (r < 0.4) return set('play', rand(2500, 4000));
     if (r < 0.85) return rest(4000, 9000);
@@ -230,7 +299,13 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
   /** What to do next when nothing is going on. */
   const decide = () => {
     if (perched) return perchDecide();
-    if (!room && perchVisible() && Math.random() < 0.2) return goTo(perchX(), climb);
+    if (!room && Math.random() < 0.25) {
+      const spots = spotsInView();
+      if (spots.length) {
+        spot = spots[Math.floor(Math.random() * spots.length)];
+        return goTo(spotX(spot), climb);
+      }
+    }
     const quiet = performance.now() - lastTouch;
     if (quiet > 45_000 && mode !== 'sleep' && Math.random() < 0.6) return set('sleep', rand(40_000, 90_000), wake);
     const r = Math.random();
@@ -316,6 +391,7 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
     if (!down.dragging && Math.hypot(e.clientX - down.x0, e.clientY - down.y0) > 6) {
       down.dragging = true;
       touch();
+      vx = 0;
       if (perched) leavePerch();
       cat.classList.add('is-held');
       set('held');
@@ -329,10 +405,17 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
     if (was.dragging) {
       cat.classList.remove('is-held');
       vy = 0;
-      // Let go over the Instagram link: he settles on it.
-      const r = perch?.getBoundingClientRect();
-      if (r && !room && e.clientX > r.left - 30 && e.clientX < r.right + 30 && e.clientY > r.top - 90 && e.clientY < r.bottom + 20) enterPerch(size * 0.3);
-      else set('fall');
+      // Let go over a spot (the Instagram link, the player, a tile): he settles on it.
+      const near = room
+        ? undefined
+        : spotsInView(true).find(({ el }) => {
+            const r = el.getBoundingClientRect();
+            return e.clientX > r.left - 30 && e.clientX < r.right + 30 && e.clientY > r.top - 90 && e.clientY < r.top + 30;
+          });
+      if (near) {
+        if (near.kind === 'tile') near.at = Math.min(1, Math.max(0, (e.clientX - near.el.getBoundingClientRect().left) / near.el.getBoundingClientRect().width));
+        enterPerch(size * 0.3, near);
+      } else set('fall');
     } else if (e.type === 'pointerup') pet();
   };
   cat.addEventListener('pointerdown', onCatDown);
@@ -352,10 +435,42 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
     else if (mode === 'sleep') set('surprised', 500, come);
     else if (mode !== 'jump' && mode !== 'fall') come();
   };
+  // The mouse: where it is and since when it has been still (for stalking).
+  let mx = -1, my = -1, stillSince = 0, nextStalk = performance.now() + 8000;
   const onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    if (Math.hypot(e.clientX - mx, e.clientY - my) > 4) stillSince = performance.now();
+    mx = e.clientX;
+    my = e.clientY;
+    // Stalking: the mouse moved off, so he gives up.
+    if (mode === 'stalk' && (Math.abs(mx - x) > 460 || my < innerHeight - 280)) return set('sit', rand(1500, 3000));
     // Turns to look at the mouse when it is not busy.
-    if (e.pointerType !== 'mouse' || !(mode === 'idle' || mode === 'sit' || mode === 'lie')) return;
+    if (!(mode === 'idle' || mode === 'sit' || mode === 'lie')) return;
     if (Math.abs(e.clientX - x) > 30) facing = e.clientX > x ? 1 : -1;
+  };
+  /** The mouse resting low on the screen, not too near and not too far: crouch, wiggle, pounce. */
+  const maybeStalk = (now: number) => {
+    if (now < nextStalk || mx < 0 || room || perched || !(mode === 'idle' || mode === 'sit' || mode === 'lie')) return;
+    if (now - stillSince < 700 || my < innerHeight - 220) return;
+    const d = mx - x;
+    if (Math.abs(d) < 70 || Math.abs(d) > 420) return;
+    nextStalk = now + rand(9000, 16_000);
+    touch();
+    facing = d > 0 ? 1 : -1;
+    set('stalk', rand(900, 1500), pounce);
+  };
+  const pounce = () => {
+    const d = clampX(mx) - x;
+    if (Math.abs(d) < 20) return set('sit', rand(2000, 4000));
+    facing = d > 0 ? 1 : -1;
+    const power = 420;
+    const air = (2 * power * k) / (1600 * k); // seconds in the air
+    vx = d / air;
+    jump(power, () => {
+      if (Math.random() < 0.5) say('!');
+      set('sit', rand(2500, 4500));
+    });
+    crouchUntil = 0; // already crouched
   };
   const onResize = () => resize();
   document.addEventListener('click', onPageClick);
@@ -384,12 +499,14 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
         if (now < crouchUntil) break;
         vy -= 1600 * k * dt;
         y += vy * dt;
+        if (vx) x = clampX(x + vx * dt);
         // Climbing: at the top of the jump, onto the link.
         if (climbing && vy <= 0) return enterPerch(Math.max(0, y - climbTo));
         if (y <= 0) {
           const hard = vy < -900 * k;
           y = 0;
           vy = 0;
+          vx = 0;
           const next = then;
           then = null;
           if (next) next();
@@ -416,7 +533,8 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
     const anim = ANIM_OF[mode];
     const { row, frames } = ANIMS[anim];
     let f = 0;
-    if (anim === 'jump') f = mode === 'jump' && now < crouchUntil ? 0 : vy > 0 ? 1 : 2;
+    if (mode === 'stalk') f = 0;
+    else if (anim === 'jump') f = mode === 'jump' && now < crouchUntil ? 0 : vy > 0 ? 1 : 2;
     else if (anim === 'idle') {
       if (now > blinkUntil + 2500 && Math.random() < 0.01) blinkUntil = now + 160;
       f = now < blinkUntil ? 3 : [0, 1, 2, 1][Math.floor(((now - since) / 1000) * (FPS.idle ?? 1)) % 4];
@@ -424,21 +542,26 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
     const key = `${anim}:${f}:${facing}`;
     if (key !== drawn) {
       drawn = key;
-      g.clearRect(0, 0, FRAME, FRAME);
-      g.drawImage(sheet, f * FRAME, row * FRAME, FRAME, FRAME, 0, 0, FRAME, FRAME);
+      const n = FRAME * px;
+      g.clearRect(0, 0, n, n);
+      g.drawImage(sheet, f * n, row * n, n, n, 0, 0, n, n);
       canvas.style.transform = facing < 0 && anim !== 'play' ? 'scaleX(-1)' : '';
     }
-    cat.style.transform = `translate(${(x - size / 2).toFixed(1)}px, ${(-y).toFixed(1)}px)`;
+    // Stalking: the rear end wiggles. On the playing music player: a nod to the beat.
+    const wiggle = mode === 'stalk' ? Math.sin(now / 45) * 1.5 * k : 0;
+    const nod = perched && spot?.kind === 'bgm' && mode === 'sit' && bgmPlaying() ? -Math.abs(Math.sin((now / 1000) * Math.PI * 2)) * 2 * k : 0;
+    cat.style.transform = `translate(${(x - size / 2 + wiggle).toFixed(1)}px, ${(-y - nod).toFixed(1)}px)`;
   };
   const tick = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (perched && perch) {
-      // Scrolled away from the link: he jumps down and follows (drops in from the top of the screen).
-      const r = perch.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > innerHeight) leavePerch();
-      else if (mode !== 'held') x = perchX();
+    if (perched && spot) {
+      // Scrolled away from the spot (or it went away, or the player opened): he jumps down and follows.
+      const r = spot.el.getBoundingClientRect();
+      if (!spot.el.isConnected || r.width === 0 || r.bottom < 0 || r.top > innerHeight || (spot.kind === 'bgm' && bgmOpen())) leavePerch();
+      else if (mode !== 'held') x = spotX(spot);
     }
+    maybeStalk(now);
     if (room || perched) placeFloor();
     step(now, dt);
     draw(now);
@@ -454,11 +577,32 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
   document.addEventListener('visibilitychange', onVisibility);
   // Hovering the link: he plays with its icon.
   const onPerchEnter = () => {
-    if (perched && (mode === 'sit' || mode === 'lie' || mode === 'idle' || mode === 'groom')) set('play', rand(2500, 3500));
+    if (perched && spot?.kind === 'ig' && (mode === 'sit' || mode === 'lie' || mode === 'idle' || mode === 'groom')) set('play', rand(2500, 3500));
   };
-  perch?.addEventListener('pointerenter', onPerchEnter);
-  // Starts on the link when it is in view, otherwise walks in from the side.
-  if (perchVisible()) enterPerch();
+  igEl?.addEventListener('pointerenter', onPerchEnter);
+  // ---- Remembering the visitor.
+  let seen: { last: number; visits: number } | null = null;
+  try {
+    seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? 'null');
+  } catch {}
+  const visits = (seen?.visits ?? 0) + 1;
+  /** Saved on arrival and again on leaving, so a long stay counts from its end. */
+  const remember = () => {
+    try {
+      localStorage.setItem(SEEN_KEY, JSON.stringify({ last: Date.now(), visits }));
+    } catch {}
+  };
+  remember();
+  const ig = spot0(igEl, 'ig');
+  if (!seen) {
+    // First visit: shy. He peeks in at the edge and watches for a while before he comes out.
+    target = Math.max(size * 0.6, innerWidth * 0.06);
+    set('walk', Infinity, () => (say('?'), set('lie', rand(7000, 10_000))));
+  } else if (Date.now() - seen.last > LONG_AWAY) {
+    // Back after a long time: he runs over, all hearts.
+    target = innerWidth * 0.45;
+    set('run', Infinity, () => (heart(3), say(opts.meow()), set('happy', 1800, () => set('idle', rand(1500, 3000)))));
+  } else if (visible(ig)) enterPerch(0, ig); // starts on the link when it is in view
   else set('walk', Infinity, rest);
   raf = requestAnimationFrame(tick);
 
@@ -522,13 +666,14 @@ export function startPet(opts: { meow: () => string; perch?: HTMLElement | null 
       }
     },
     destroy() {
+      remember();
       cancelAnimationFrame(raf);
       clearTimeout(sayTimer);
       document.removeEventListener('click', onPageClick);
       document.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('visibilitychange', onVisibility);
       removeEventListener('resize', onResize);
-      perch?.removeEventListener('pointerenter', onPerchEnter);
+      igEl?.removeEventListener('pointerenter', onPerchEnter);
       host.remove();
     },
   };

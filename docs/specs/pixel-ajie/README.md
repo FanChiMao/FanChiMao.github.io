@@ -93,6 +93,7 @@ on the grid, with soft or semi-transparent edges), keep it as it is: the script 
 3. Check on the Ajie page: every animation, walking left (mirrored), on the Instagram link (`play`
    paw on the icon) and inside an open post.
 
-`generated-v2.png` is the source of the sheet in use (made with Codex). It has no tipped ear, in
+`generated-v2.png` is the source of the sheet in use (made with Codex), converted with `DETAIL=3`
+(96 px frames, so the drawn eyes stay as drawn). It has no tipped ear, in
 `play` the paw is raised but never reaches over the edge, and a few frames' eyes still look odd
-after the redraw; a next version could fix all three (drawing exactly at 8× would help the eyes most).
+at 32 px; a next version could fix the ear and the paw.

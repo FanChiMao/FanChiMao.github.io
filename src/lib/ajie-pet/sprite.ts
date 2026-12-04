@@ -4,7 +4,8 @@
  * Until a drawn sheet exists, a placeholder is painted here in code, after his photos: an orange
  * tabby with a pink nose, pale paws, a ringed tail and a tipped ear. To use a drawn sheet, put a PNG
  * with the same layout (rows as in ANIMS, frames left to right, transparent background, feet on
- * row 29 or 30) in public/ and point SHEET_SRC at it; nothing else changes.
+ * row 29 or 30) in public/ and point SHEET_SRC at it; nothing else changes. The sheet may hold
+ * more detail (e.g. 96 px frames, 576 px wide): the page reads the frame size off its width.
  */
 export const FRAME = 32;
 
