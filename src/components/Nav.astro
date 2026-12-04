@@ -2,6 +2,7 @@
 import { Icon } from 'astro-icon/components';
 import { locales, localeMeta, localePath, ui, type Locale } from '@/i18n/ui';
 import { personalUi } from '@/i18n/personal';
+import { labUi } from '@/i18n/lab';
 
 interface Props {
   lang: Locale;
@@ -20,7 +21,8 @@ const t = ui[lang];
 type Item = { href: string; label: string; spy?: string; current?: boolean };
 let brand: { href: string; label: string; aria: string };
 let items: Item[];
-let back: { href: string; label: string; aria: string } | undefined;
+/** After a divider: the way back to the professional site (personal world), or the AI Lab (professional). */
+let back: { href: string; label: string; aria: string; icon: string; current?: boolean } | undefined;
 
 if (world === 'personal') {
   const p = personalUi[lang].nav;
@@ -36,12 +38,14 @@ if (world === 'personal') {
       ['/personal/achievements/', p.achievements],
     ] as const
   ).map(([to, label]) => ({ href: localePath(lang, to), label, current: here(to) }));
-  back = { href: localePath(lang, '/'), label: p.back, aria: p.backLabel };
+  back = { href: localePath(lang, '/'), label: p.back, aria: p.backLabel, icon: 'lucide:arrow-up-left' };
 } else {
   const homeHref = localePath(lang, '/');
   const sections = ['about', 'experience', 'publications', 'patents', 'competitions', 'education', 'contact'] as const;
   brand = { href: homeHref, label: 'Chi-Mao Fan', aria: 'Chi-Mao Fan, home' };
   items = sections.map((id) => ({ href: home ? `#${id}` : `${homeHref}#${id}`, label: t.nav[id], spy: id }));
+  const lab = labUi[lang];
+  back = { href: localePath(lang, '/ailab/'), label: lab.title, aria: lab.meta.title, icon: 'lucide:flask-conical', current: path.startsWith('/ailab/') };
 }
 ---
 
@@ -65,8 +69,8 @@ if (world === 'personal') {
         {
           back && (
             <li class="nav__back-item" style={`--i:${items.length}`}>
-              <a class="nav__back" href={back.href} title={back.aria}>
-                <Icon name="lucide:arrow-up-left" />
+              <a class:list={['nav__back', { 'is-active': back.current }]} href={back.href} title={back.aria} aria-current={back.current ? 'page' : undefined} data-world-link={world === 'pro' ? 'lab' : 'back'}>
+                <Icon name={back.icon} />
                 {back.label}
               </a>
             </li>
@@ -357,6 +361,12 @@ if (world === 'personal') {
   }
   .nav__back:hover :global(svg) {
     transform: translate(-2px, -2px);
+  }
+  .nav__back[data-world-link='lab']:hover :global(svg) {
+    transform: rotate(-12deg);
+  }
+  .nav__links a.nav__back.is-active {
+    color: var(--accent);
   }
   .nav__links a.nav__back::after {
     display: none;
