@@ -36,7 +36,7 @@ const passportStrings = JSON.stringify({
 });
 ---
 
-<Base {lang} {path} world="personal" fullTitle={title ? `${title} · 52Hz Fan` : p.meta.title} description={description ?? p.meta.description} ogAlt={p.meta.title} {noindex}>
+<Base {lang} {path} world="personal" fullTitle={title ? `${title} · 52Hz Fan` : p.meta.title} description={description ?? p.meta.description} ogImage={`/og/personal-${lang}.png`} ogAlt={p.meta.title} {noindex}>
   <Fragment slot="head">
     <!-- Client-side navigation between personal pages, so the background music never stops (lib/router.ts). -->
     <ClientRouter />

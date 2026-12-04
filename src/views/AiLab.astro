@@ -251,7 +251,7 @@ const jsonLd = {
 };
 ---
 
-<Base {lang} path="/ailab/" title={t.meta.title} description={t.meta.description}>
+<Base {lang} path="/ailab/" title={t.meta.title} description={t.meta.description} ogImage={`/og/ailab-${lang}.png`}>
   <script slot="head" type="application/ld+json" is:inline set:html={JSON.stringify(jsonLd)} />
   <Nav {lang} path="/ailab/" />
   <main id="main" class="lab">
