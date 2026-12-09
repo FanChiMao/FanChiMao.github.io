@@ -363,7 +363,7 @@ for (const i of byDate) {
             {/* One scrolling body on phones (media, then text); side by side on wide screens. */}
             <div class="ajie-post__body" data-post-body>
               <div class="ajie-post__media">
-                <PostMedia {lang} media={post.data.cover ? [{ type: 'image', src: post.data.cover.src, alt: post.data.cover.alt, fit: 'contain' }, ...post.data.media] : post.data.media} firstIsAi={Boolean(post.data.cover)} label={`${c.name} · ${when(post.data)}`} ratio="4 / 5" sizes="(min-width: 900px) 520px, 100vw" />
+                <PostMedia {lang} media={post.data.cover ? [{ type: 'image', src: post.data.cover.src, alt: post.data.cover.alt, fit: 'contain' }, ...post.data.media] : post.data.media} firstIsAi={Boolean(post.data.cover)} label={`${c.name} · ${when(post.data)}`} ratio="4 / 5" sizes="(min-width: 900px) 520px, 100vw" whole />
               </div>
               <div class="ajie-post__text">
                 <header class="ajie-post__head">

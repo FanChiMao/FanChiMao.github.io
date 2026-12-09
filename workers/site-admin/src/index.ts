@@ -17,7 +17,7 @@ import { verifyAccess } from './access';
 import { client, GitHubError } from './github';
 import { addAjiePostId, buildPost, InputError, type PublishInput } from './publish';
 import { contentPath, FILE, ID, inR2, isClip, KINDS, mediaKey, type Kind } from '../../../src/lib/admin-post';
-import { IgError, IgInput, IgNotReady, instagram, type Item } from './instagram';
+import { IgError, IgInput, IgNotReady, MAX_IG_VIDEO, instagram, type Item } from './instagram';
 
 export interface Env {
   DB: D1Database;
@@ -90,6 +90,11 @@ async function route(req: Request, env: Env): Promise<Response> {
         const len = Number(req.headers.get('Content-Length') ?? '');
         if (!Number.isFinite(len) || len <= 0 || len > 8 * 1024 * 1024) return fail(413, 'TOO_LARGE', 'Photo too large (8 MB at most).');
         return json({ url: await ig.stage(q.get('post') ?? '', Number(q.get('n')), new Uint8Array(await req.arrayBuffer())) });
+      }
+      if (pathname === '/api/admin/ig/video' && req.method === 'PUT') {
+        const len = Number(req.headers.get('Content-Length') ?? '');
+        if (!Number.isFinite(len) || len <= 0 || len > MAX_IG_VIDEO) return fail(413, 'TOO_LARGE', 'Clip too large (95 MB at most).');
+        return json({ url: await ig.stageVideo(q.get('post') ?? '', Number(q.get('n')), new Uint8Array(await req.arrayBuffer())) });
       }
       if (pathname === '/api/admin/ig/items' && req.method === 'POST') {
         const b = (await req.json().catch(() => null)) as { post: string; items: Item[]; caption: string } | null;

@@ -294,13 +294,19 @@ class PostForm {
       this.update();
     });
     this.idField.addEventListener('input', () => (this.idTouched = this.idField.value.trim() !== ''));
-    $('[data-copy-guide]', form).addEventListener('click', async (e) => {
-      const btn = e.currentTarget as HTMLButtonElement; // read before await: currentTarget is cleared after dispatch
-      const names = this.uploads.filter((u) => !u.auto && u.status === 'ready').map((u) => u.name);
-      await navigator.clipboard.writeText(formatGuide(this.kind, names));
-      btn.textContent = '已複製 ✓';
-      setTimeout(() => (btn.textContent = '複製格式說明（給 agent）'), 2000);
-    });
+    // The whole guide for an agent, or only the file names (for an agent that already has the format).
+    const copy = (sel: string, text: (names: string[]) => string) => {
+      const btn = $<HTMLButtonElement>(sel, form);
+      const label = btn.textContent;
+      btn.addEventListener('click', async () => {
+        const names = this.uploads.filter((u) => !u.auto && u.status === 'ready').map((u) => u.name);
+        await navigator.clipboard.writeText(text(names));
+        btn.textContent = names.length || sel === '[data-copy-guide]' ? '已複製 ✓' : '還沒有上傳的檔案';
+        setTimeout(() => (btn.textContent = label), 2000);
+      });
+    };
+    copy('[data-copy-guide]', (names) => formatGuide(this.kind, names));
+    copy('[data-copy-names]', (names) => names.join('\n'));
     form.addEventListener('input', () => {
       this.update();
       this.saveDraft();

@@ -20,6 +20,8 @@ const MEDIA = 'https://media.52hzfan.com/';
 const MAX_ITEMS = 20;
 const MAX_CAPTION = 2200;
 const MAX_IMAGE = 8 * 1024 * 1024; // Instagram's limit for photos
+/** Clips re-framed to 4:5 for a carousel; under the Worker's 100 MB request body limit. */
+export const MAX_IG_VIDEO = 95 * 1024 * 1024;
 
 export type IgEnv = { IG_TOKEN?: string; IG_USER_ID?: string; MEDIA: R2Bucket; FETCH?: typeof fetch };
 export type Item = { type: 'image' | 'video'; url: string };
@@ -98,6 +100,17 @@ export function instagram(env: IgEnv) {
       return `${MEDIA}${key}`;
     },
 
+    /** Stage one clip (MP4, re-framed to 4:5 for a carousel) for Instagram to fetch. */
+    async stageVideo(post: string, n: number, bytes: Uint8Array) {
+      checkPost(post);
+      if (!Number.isInteger(n) || n < 0 || n >= MAX_ITEMS) throw new IgInput('Bad slide number.');
+      if (bytes.length > MAX_IG_VIDEO) throw new IgInput('Clip too large (95 MB at most).');
+      if (String.fromCharCode(...bytes.subarray(4, 8)) !== 'ftyp') throw new IgInput('Body must be an MP4.');
+      const key = `${tmpPrefix(post)}${n}-${crypto.randomUUID().slice(0, 8)}.mp4`;
+      await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: 'video/mp4', cacheControl: 'no-store' } });
+      return `${MEDIA}${key}`;
+    },
+
     /** One container per slide (a single slide carries the caption itself). */
     async items(post: string, items: Item[], caption: string) {
       checkPost(post);
@@ -106,8 +119,8 @@ export function instagram(env: IgEnv) {
       for (const it of items) {
         const ok =
           (it?.type === 'image' && typeof it.url === 'string' && it.url.startsWith(`${MEDIA}${tmpPrefix(post)}`) && it.url.endsWith('.jpg')) ||
-          (it?.type === 'video' && typeof it.url === 'string' && /^https:\/\/media\.52hzfan\.com\/(?:ajie|journey)\/[a-z0-9-]+\.mp4$/.test(it.url));
-        if (!ok) throw new IgInput('Media must be staged photos or clips on media.52hzfan.com.');
+          (it?.type === 'video' && typeof it.url === 'string' && (/^https:\/\/media\.52hzfan\.com\/(?:ajie|journey)\/[a-z0-9-]+\.mp4$/.test(it.url) || (it.url.startsWith(`${MEDIA}${tmpPrefix(post)}`) && /\/\d+-[0-9a-f]{8}\.mp4$/.test(it.url))));
+        if (!ok) throw new IgInput('Media must be staged photos or clips, or clips on media.52hzfan.com.');
       }
       const single = items.length === 1;
       const ids: string[] = [];

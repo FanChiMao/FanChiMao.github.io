@@ -59,10 +59,21 @@ describe('instagram', () => {
     await expect(ig().stage('ok', 20, jpeg())).rejects.toThrow(IgInput);
   });
 
+  it('stages re-framed clips (MP4 only) under ig/tmp/<post>/, and accepts them as carousel items', async () => {
+    const mp4 = new Uint8Array([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+    const url = await ig().stageVideo('p1', 2, mp4);
+    expect(url).toMatch(/^https:\/\/media\.52hzfan\.com\/ig\/tmp\/p1\/2-[0-9a-f]{8}\.mp4$/);
+    await expect(ig().stageVideo('p1', 0, jpeg())).rejects.toThrow(IgInput);
+    await expect(ig().stageVideo('../x', 0, mp4)).rejects.toThrow(IgInput);
+    const r = await ig().items('p1', [{ type: 'image', url: 'https://media.52hzfan.com/ig/tmp/p1/0-aa.jpg' }, { type: 'video', url }], '');
+    expect(r.ids).toHaveLength(2);
+  });
+
   it('refuses media from anywhere else', async () => {
     await expect(ig().items('p1', [{ type: 'image', url: 'https://evil.example/x.jpg' }], '')).rejects.toThrow(IgInput);
     await expect(ig().items('p1', [{ type: 'image', url: 'https://media.52hzfan.com/ig/tmp/other/0.jpg' }], '')).rejects.toThrow(IgInput);
     await expect(ig().items('p1', [{ type: 'video', url: 'https://media.52hzfan.com/ig/tmp/p1/x.mp4' }], '')).rejects.toThrow(IgInput);
+    await expect(ig().items('p1', [{ type: 'video', url: 'https://media.52hzfan.com/ig/tmp/other/0-0123abcd.mp4' }], '')).rejects.toThrow(IgInput);
     await expect(ig().items('p1', [], '')).rejects.toThrow(IgInput);
     await expect(ig().items('p1', [{ type: 'image', url: 'https://media.52hzfan.com/ig/tmp/p1/0.jpg' }], 'x'.repeat(2201))).rejects.toThrow(IgInput);
   });

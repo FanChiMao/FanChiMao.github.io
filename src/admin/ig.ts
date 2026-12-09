@@ -3,6 +3,7 @@
  * site-admin Worker (/api/admin/ig/*). Photos are re-framed to 4:5 here (Instagram refuses the
  * iPhone's 3:4), staged on R2, then Instagram builds the carousel and publishes it.
  */
+import { frameVideo } from './media';
 import { duration, Progress } from './progress';
 
 type Api = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -157,6 +158,18 @@ export function initIg(api: Api, tab: (id: string) => Element | null) {
     }
   }
 
+  /** A clip on R2 re-framed to 4:5 for the carousel (null: already 4:5, send the original). */
+  async function frameClip(src: string, i: number, n: number): Promise<Blob | null> {
+    const res = await fetch(src.startsWith('https://media.52hzfan.com/') ? `${src}?cors=1` : src, { mode: 'cors' });
+    if (!res.ok) throw new Error(`讀不到影片（${res.status}）：${src.split('/').pop()}`);
+    const blob = await frameVideo(await res.blob(), mode(), (q) => {
+      pr.set(0.35 * ((i + 0.9 * q) / n), `準備第 ${i + 1} / ${n} 個`, `影片轉成 4:5：${Math.round(q * 100)}%`);
+      if (cancelled) throw new Cancelled();
+    });
+    if (blob && blob.size > 95 * 1024 * 1024) throw new Error(`第 ${i + 1} 個影片轉成 4:5 後太大（超過 95 MB），請取消勾選它再發`);
+    return blob;
+  }
+
   async function publish() {
     const p = post();
     if (!p) return;
@@ -174,9 +187,20 @@ export function initIg(api: Api, tab: (id: string) => Element | null) {
       const sent: { type: 'image' | 'video'; url: string }[] = [];
       for (const [i, s] of items.entries()) {
         checkpoint();
-        pr.set(0.35 * (i / items.length), `準備第 ${i + 1} / ${items.length} 個`, s.type === 'video' ? '影片（已在 R2）' : '照片轉成 4:5 並上傳');
+        pr.set(0.35 * (i / items.length), `準備第 ${i + 1} / ${items.length} 個`, s.type === 'video' ? (items.length > 1 ? '影片轉成 4:5' : '影片（已在 R2）') : '照片轉成 4:5 並上傳');
         if (s.type === 'video') {
-          sent.push({ type: 'video', url: s.src });
+          // A carousel crops every slide to 4:5, so clips are re-framed like the photos. A clip alone
+          // goes out as a Reel, which keeps its own shape.
+          const framed = items.length > 1 ? await frameClip(s.src, i, items.length) : null;
+          if (!framed) {
+            sent.push({ type: 'video', url: s.src });
+            continue;
+          }
+          checkpoint();
+          pr.set(0.35 * ((i + 0.9) / items.length), `準備第 ${i + 1} / ${items.length} 個`, '影片上傳中');
+          const { url } = await api<{ url: string }>(`ig/video?${new URLSearchParams({ post: p.id, n: String(i) })}`, { method: 'PUT', body: framed, headers: { 'Content-Type': 'video/mp4' } });
+          sent.push({ type: 'video', url });
+          pr.log(`第 ${i + 1} 個影片已轉成 4:5 並上傳`);
           continue;
         }
         const jpeg = await frame(s.src, mode());

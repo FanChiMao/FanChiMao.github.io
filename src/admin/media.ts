@@ -214,3 +214,58 @@ export async function base64Of(blob: Blob): Promise<string> {
 }
 
 export const formatBytes = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/**
+ * A clip re-framed for an Instagram carousel (1080 x 1350, 4:5), which crops every slide to one
+ * ratio: the whole picture over a blurred, darkened copy of itself ("pad"), or cropped to fill
+ * ("crop"). Sound is kept as it is. Null when the clip is already 4:5 (it can go as it is).
+ */
+export async function frameVideo(file: Blob, mode: 'pad' | 'crop', onProgress: (p: number) => void): Promise<Blob | null> {
+  if (typeof VideoEncoder === 'undefined' || !(await canEncode('avc'))) throw new Error('這個瀏覽器不支援影片編碼，請改用新版 Chrome / Edge / Safari');
+  const W = 1080;
+  const H = 1350;
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  const track = await input.getPrimaryVideoTrack();
+  if (!track) throw new Error('檔案裡沒有影片軌');
+  const w = track.displayWidth;
+  const h = track.displayHeight;
+  if (Math.abs(w / h - W / H) < 0.01) return null;
+  const canvas = new OffscreenCanvas(W, H);
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  // Blur without ctx.filter (older Safari): draw tiny, then scale up smoothly.
+  const tiny = new OffscreenCanvas(27, 34);
+  const t = tiny.getContext('2d')!;
+  const fit = mode === 'crop' ? Math.max(W / w, H / h) : Math.min(W / w, H / h);
+  const dw = w * fit;
+  const dh = h * fit;
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+  const conversion = await Conversion.init({
+    input,
+    output,
+    video: {
+      codec: 'avc',
+      quality: new Quality('high'),
+      forceTranscode: true,
+      allowTransformationMetadata: false,
+      processedWidth: W,
+      processedHeight: H,
+      process: (sample) => {
+        if (mode === 'pad') {
+          sample.draw(t, 0, 0, tiny.width, tiny.height);
+          ctx.drawImage(tiny, -W * 0.05, -H * 0.05, W * 1.1, H * 1.1);
+          ctx.fillStyle = 'rgb(0 0 0 / 0.18)';
+          ctx.fillRect(0, 0, W, H);
+        }
+        sample.draw(ctx, (W - dw) / 2, (H - dh) / 2, dw, dh);
+        return canvas;
+      },
+    },
+    tags: {},
+    showWarnings: false,
+  });
+  if (!conversion.isValid) throw new Error(`無法轉檔：${conversion.discardedTracks.map((d) => d.reason).join(', ')}`);
+  conversion.onProgress = onProgress;
+  await conversion.execute();
+  return new Blob([output.target.buffer!], { type: 'video/mp4' });
+}
