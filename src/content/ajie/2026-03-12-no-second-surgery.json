@@ -1,0 +1,35 @@
+{
+  "date": "2026-03-12",
+  "title": {
+    "en": "A-Ju — No Second Surgery Needed",
+    "zh-tw": "阿桔－不用二次手術了",
+    "zh-cn": "阿桔－不用二次手术了",
+    "ja": "アージュー — 再手術は不要に"
+  },
+  "location": {
+    "en": "Bright Life Animal Hospital",
+    "zh-tw": "旭生動物醫院",
+    "zh-cn": "旭生动物医院",
+    "ja": "ブライトライフ動物病院"
+  },
+  "cover": {
+    "src": "/media/ajie/2026-03-12-no-second-surgery-038935e2-911b-4859-ac44-00af753b7d82.jpg",
+    "alt": "插畫：阿桔術後回診，確認傷口自己癒合，不用再補第二次手術"
+  },
+  "media": [
+    {
+      "type": "video",
+      "src": "/media/ajie/2026-03-12-no-second-surgery-img-7408.mp4",
+      "alt": "阿桔術後精神恢復，在家裡走動",
+      "poster": "/media/ajie/2026-03-12-no-second-surgery-img-7408-poster.jpg"
+    }
+  ],
+  "caption": {
+    "en": "On 3/12, I took A-Ju back to the hospital to check his wound. Earlier in the week, the vet said one side had reopened badly enough to expose the bone, and we even started preparing for a second repair surgery. It was a huge shock. But during this visit, although A-Ju was so uncooperative that he needed sedation and went limp in less than 10 seconds, the vet found that the wound had actually started healing on its own. That meant no second surgery was needed after all. From then on, I only needed to rinse the area after meals and continue his recovery care. The best part was that A-Ju was finally getting his energy back — he started coming to the door to greet me and meowing again. I was seriously relieved.",
+    "zh-tw": "3/12 帶阿桔回醫院確認傷口。前幾天回診時，醫生原本說有一側傷口裂開，甚至看得到骨頭，還建議安排第二次補全手術，真的讓我整個晴天霹靂。沒想到這次檢查時，雖然阿桔超不配合，打了鎮靜後不到 10 秒就直接軟掉，但醫生看完後發現傷口其實已經自己慢慢癒合了，不需要再手術縫合。後續只要吃完飯後用漱口水沖一下傷口、繼續照護就好。更讓我開心的是，阿桔的精神也慢慢回來了，會走到門口迎接我，還會喵喵叫，總算讓我大大鬆了一口氣。",
+    "zh-cn": "3/12 带阿桔回医院确认伤口。前几天复诊时，医生原本说有一侧伤口裂开，甚至看得到骨头，还建议安排第二次补全手术，真的让我当场晴天霹雳。没想到这次检查时，虽然阿桔非常不配合，打了镇静后不到 10 秒就直接软掉，但医生检查后发现伤口其实已经自己慢慢愈合了，不需要再手术缝合。后续只要饭后用漱口水冲一下伤口、继续照护就好。更让我开心的是，阿桔的精神也慢慢回来了，会走到门口迎接我，还会喵喵叫，总算让我大大松了一口气。",
+    "ja": "3/12、アージューを傷口の確認のため病院へ連れて行きました。数日前の再診では、片側の傷が開いて骨が見える状態かもしれないと言われ、追加の手術まで考えることになっていて、本当に大きなショックでした。ところが今回の診察では、アージューはかなり嫌がって鎮静を打ったら 10 秒もしないうちにぐったりしてしまったものの、先生が確認した結果、傷口はすでに自然に回復し始めていて、再手術は不要とのことでした。これからは食後に傷口を洗浄して、引き続きケアしていけば大丈夫とのこと。しかもアージューの元気も少しずつ戻ってきて、玄関まで迎えに来たり、また鳴いてくれるようになって、本当にほっとしました。"
+  },
+  "pinned": false,
+  "draft": false
+}
