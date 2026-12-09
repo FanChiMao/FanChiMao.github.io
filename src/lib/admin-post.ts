@@ -299,14 +299,14 @@ ${common}
 - id
 - date：這篇涵蓋的最後一天
 - from?：期間型貼文的第一天
-- title?：短標題
+- title?：短標題（頁面會自動加上「阿桔 –」，標題不要再用「阿桔－」開頭）
 - location?：地點
 - cover?：AI 插畫封面 { "src": "檔名.jpg", "alt"?: 說明 }
 - media：照片 / 影片，至少一個，照「已上傳的檔案」的順序
   - { "type": "image", "src": "檔名.jpg", "alt"?: 說明 }
   - { "type": "video", "src": "檔名.mp4", "loop"?: true（預設，像 IG 靜音循環）| false（顯示播放鍵）, "alt"?: 說明 }
   - { "type": "youtube", "id": "YouTube 影片 ID" }
-- caption：內文
+- caption：內文；連結寫成 [顯示文字](https://網址)，不要直接貼網址
 - pinned?、draft?：true / false
 
 範例：

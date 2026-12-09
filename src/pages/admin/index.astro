@@ -4,6 +4,7 @@
  * albums, Journey milestones and Ajie posts, which the site-admin Worker commits to main. The page
  * itself holds no secrets; every action goes through /api/admin/* (see workers/site-admin).
  */
+import { captionWithUrls } from '@/lib/caption-links';
 import '@/styles/global.css';
 import { getCollection } from 'astro:content';
 import { getImage } from 'astro:assets';
@@ -53,7 +54,7 @@ const igPosts = await Promise.all(
           slides.push({ type: 'image', src: await jpg(m.src), thumb: await thumb(m.src) });
         } else if (m.type === 'video') slides.push({ type: 'video', src: clipUrl(m.src), thumb: await thumb(m.poster) });
       }
-      return { id: p.id, date: p.data.date, from: p.data.from, title: pick(p.data.title) ?? '', caption: pick(p.data.caption) ?? '', place: pick(p.data.location) ?? '', slides };
+      return { id: p.id, date: p.data.date, from: p.data.from, title: pick(p.data.title) ?? '', caption: captionWithUrls(pick(p.data.caption) ?? ''), place: pick(p.data.location) ?? '', slides };
     }),
 );
 const MEDIA_NOTE = '照片縮到長邊 2400 px 並去除 EXIF / GPS（阿桔、旅程的照片連同縮圖一起放 R2，相簿照片進 git）；影片重新壓縮成 720p MP4（同時去除位置資訊），並自動產生「檔名-poster.jpg」封面。右邊的檔名就是 JSON 裡要寫的名字（點一下複製），按住 ⠿ 拖曳排序。';
