@@ -6,7 +6,11 @@ import { localeMeta, localePath, ui, type Locale } from '@/i18n/ui';
 import { captionText } from '@/lib/caption-links';
 
 export const ORIGIN = 'https://52hzfan.com';
-export const personRef = { '@id': `${ORIGIN}/#person` };
+/**
+ * The site's author. The full Person lives on the home page; Google does not follow an @id to
+ * another page, so the type, name and URL are repeated here ("author" must be a Person).
+ */
+export const personRef = { '@type': 'Person', '@id': `${ORIGIN}/#person`, name: 'Chi-Mao (Jonathan) Fan', url: `${ORIGIN}/` };
 export const websiteRef = { '@id': `${ORIGIN}/#website` };
 export const abs = (p: string) => new URL(p, `${ORIGIN}/`).href;
 export const pageUrl = (lang: Locale, path: string) => abs(localePath(lang, path));
@@ -39,5 +43,8 @@ export function webPage(lang: Locale, path: string, type: string, name: string, 
 
 /** Plain text of a caption on one line (Markdown links become their text). */
 export const plain = (s: string) => captionText(s).replace(/\s+/g, ' ').trim();
+
+/** A day in Taiwan as a full date-time (Google wants a time zone on datePublished). */
+export const taipeiDay = (iso: string) => `${iso}T00:00:00+08:00`;
 
 export const graph = (...nodes: object[]) => JSON.stringify({ '@context': 'https://schema.org', '@graph': nodes });

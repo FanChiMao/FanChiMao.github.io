@@ -17,7 +17,7 @@ import { personalUi } from '@/i18n/personal';
 import { ajieProfile } from '@/data/ajie';
 import { statsEnabled } from '@/lib/passport-stats';
 import { seoUi } from '@/i18n/seo';
-import { graph, personalTrail, personRef, plain, webPage } from '@/lib/seo';
+import { graph, pageUrl, personalTrail, personRef, plain, taipeiDay, webPage } from '@/lib/seo';
 import { isMedia, photoUrl } from '@/lib/media';
 
 interface Props {
@@ -151,9 +151,11 @@ const jsonLd = graph(
           '@type': 'ListItem',
           position: i + 1,
           item: {
-            '@type': 'SocialMediaPosting',
+            // A diary entry (BlogPosting), not a forum thread (SocialMediaPosting reads as one to Google).
+            '@type': 'BlogPosting',
             headline: pick(post.data.title) ?? text.slice(0, 60),
-            datePublished: post.data.date,
+            url: pageUrl(lang, '/personal/ajie/'),
+            datePublished: taipeiDay(post.data.date),
             articleBody: text,
             ...(image ? { image } : {}),
             ...(post.data.location ? { contentLocation: { '@type': 'Place', name: pick(post.data.location) } } : {}),
