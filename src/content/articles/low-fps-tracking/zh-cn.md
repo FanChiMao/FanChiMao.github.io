@@ -118,10 +118,9 @@ $$
 $$
 
 ```python
-def match_features(previous_features, current_features, direction_matrix, threshold=0.5):
+def match_features(previous_features, current_features, threshold=0.5):
     similarity_matrix = 1 - cdist(previous_features, current_features, 'cosine')
     cost_matrix = 1 - similarity_matrix
-    cost_matrix[~direction_matrix] = 1e10          # 方向不合理的匹配直接排除
 
     row_ind, col_ind = linear_sum_assignment(cost_matrix)   # 匈牙利算法
     return [(r, c) for r, c in zip(row_ind, col_ind)
@@ -135,14 +134,6 @@ def match_features(previous_features, current_features, direction_matrix, thresh
 - 每个 Tracklet 记录上一步中心点的位移，用**线性预测**估计下一张的位置。如果没匹配到，而且预测位置已经超出画面（1280×720），就视为已经离开。
 - 连续 **3 张**都没匹配到的 Tracklet 也会被移除。
 - 换到另一个监控摄像头时，所有 Tracklet 重新开始。我们没有做跨相机的比对：每个摄像头的样本本来就少，加入跨相机比对反而可能增加误判。 [Tracklet 实现](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/Tracker/tacker.py#L63)
-
-### 方向限制：比赛版的缺口
-
-代码里还有一个想法：前一张往前开的车，下一张不可能突然往反方向开。我们用两张之间的位移算出 Tracklet 的方向，如果和候选车的方向夹角超过 **120 度**，就不允许匹配（上面代码中的 `direction_matrix`）。
-
-问题是：一辆**刚检测到**的车只有一个框，还没有位移，也就没有方向。比赛版的代码拿它的零向量去比较，结果这个限制实际上从来没有排除过任何匹配。换句话说，比赛的成绩完全来自外观特征匹配。 [are_directions_opposite](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/Tracker/tacker.py#L50) · [方向矩阵](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/inference_testset.py#L138)
-
-这个缺口，正是后来写专利时想解决的问题。
 
 ## 专利版：从图像直接看出方向
 
@@ -186,4 +177,4 @@ $$
 
 ## AI 实验室里的精简版
 
-AI 实验室的车辆跟踪是这套方法的精简版：只用一个 YOLOv9-c 检测器加上 OSNet 特征，匹配逻辑和比赛版相同（少了实际上没有作用的方向限制），全部在浏览器里运行。四个检测器的集成和专利的方向回归模型都没有放进去，前者太慢，后者还没有公开的权重。
+AI 实验室的车辆跟踪是这套方法的精简版：只用一个 YOLOv9-c 检测器加上 OSNet 特征，匹配逻辑和比赛版相同，全部在浏览器里运行。四个检测器的集成和专利的方向回归模型都没有放进去，前者太慢，后者还没有公开的权重。

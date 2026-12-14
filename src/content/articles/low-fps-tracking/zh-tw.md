@@ -118,10 +118,9 @@ $$
 $$
 
 ```python
-def match_features(previous_features, current_features, direction_matrix, threshold=0.5):
+def match_features(previous_features, current_features, threshold=0.5):
     similarity_matrix = 1 - cdist(previous_features, current_features, 'cosine')
     cost_matrix = 1 - similarity_matrix
-    cost_matrix[~direction_matrix] = 1e10          # 方向不合理的配對直接排除
 
     row_ind, col_ind = linear_sum_assignment(cost_matrix)   # 匈牙利演算法
     return [(r, c) for r, c in zip(row_ind, col_ind)
@@ -135,14 +134,6 @@ def match_features(previous_features, current_features, direction_matrix, thresh
 - 每個 Tracklet 記錄上一步中心點的位移，用**線性預測**估計下一張的位置。如果沒配對到，而且預測位置已經超出畫面（1280×720），就視為已經離開。
 - 連續 **3 張**都沒配對到的 Tracklet 也會被移除。
 - 換到另一支監視器時，所有 Tracklet 重新開始。我們沒有做跨相機的比對：每支監視器的樣本本來就少，加入跨相機比對反而可能增加誤判。 [Tracklet 實作](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/Tracker/tacker.py#L63)
-
-### 方向限制：比賽版的缺口
-
-程式裡還有一個想法：前一張往前開的車，下一張不可能突然往反方向開。我們用兩張之間的位移算出 Tracklet 的方向，如果和候選車的方向夾角超過 **120 度**，就不允許配對（上面程式中的 `direction_matrix`）。
-
-問題是：一台**剛偵測到**的車只有一個框，還沒有位移，也就沒有方向。比賽版的程式拿它的零向量去比較，結果這個限制實際上從來沒有排除過任何配對。換句話說，比賽的成績完全來自外觀特徵配對。 [are_directions_opposite](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/Tracker/tacker.py#L50) · [方向矩陣](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/inference_testset.py#L138)
-
-這個缺口，正是後來寫專利時想解決的問題。
 
 ## 專利版：從影像直接看出方向
 
@@ -186,4 +177,4 @@ $$
 
 ## AI 實驗室裡的精簡版
 
-AI 實驗室的車輛追蹤是這套方法的精簡版：只用一個 YOLOv9-c 偵測器加上 OSNet 特徵，配對邏輯和比賽版相同（少了實際上沒有作用的方向限制），全部在瀏覽器裡執行。四個偵測器的集成和專利的方向回歸模型都沒有放進去，前者太慢，後者還沒有公開的權重。
+AI 實驗室的車輛追蹤是這套方法的精簡版：只用一個 YOLOv9-c 偵測器加上 OSNet 特徵，配對邏輯和比賽版相同，全部在瀏覽器裡執行。四個偵測器的集成和專利的方向回歸模型都沒有放進去，前者太慢，後者還沒有公開的權重。

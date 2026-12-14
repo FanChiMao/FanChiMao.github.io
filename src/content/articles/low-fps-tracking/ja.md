@@ -118,10 +118,9 @@ $$
 $$
 
 ```python
-def match_features(previous_features, current_features, direction_matrix, threshold=0.5):
+def match_features(previous_features, current_features, threshold=0.5):
     similarity_matrix = 1 - cdist(previous_features, current_features, 'cosine')
     cost_matrix = 1 - similarity_matrix
-    cost_matrix[~direction_matrix] = 1e10          # 方向が不自然な組は除外
 
     row_ind, col_ind = linear_sum_assignment(cost_matrix)   # ハンガリアン法
     return [(r, c) for r, c in zip(row_ind, col_ind)
@@ -135,14 +134,6 @@ def match_features(previous_features, current_features, direction_matrix, thresh
 - 各 Tracklet は直前の中心点の移動量を覚えていて、**線形予測**で次の位置を推定します。対応が取れず、予測位置が画面（1280×720）の外に出たら、車は去ったとみなします。
 - **3 枚**続けて対応が取れなかった Tracklet も削除します。
 - 別のカメラの映像に切り替わったら、すべての Tracklet をリセットします。カメラ間の照合はしていません。カメラごとのサンプルがもともと少なく、カメラ間の照合を加えるとかえって誤りが増えると考えたためです。 [Tracklet の実装](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/Tracker/tacker.py#L63)
-
-### 方向の制限：コンペ版の抜け穴
-
-コードにはもう 1 つアイデアがあります。前の画像で前に進んでいた車が、次の画像で急に逆方向に走ることはありません。そこで 2 枚の間の移動から Tracklet の方向を求め、候補の車との方向の差が **120 度**を超えたら対応付けを禁止しました（上のコードの `direction_matrix`）。
-
-問題は、**検出されたばかり**の車には枠が 1 つしかなく、移動量がないので方向もないことです。コンペ版のコードはそれをゼロベクトルとして比較していたため、この制限は実際には 1 組も除外していませんでした。つまり、コンペの成績はすべて外観特徴による対応付けから来ています。 [are_directions_opposite](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/Tracker/tacker.py#L50) · [方向行列](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/inference_testset.py#L138)
-
-この抜け穴こそ、後に特許化する際に解決しようとした問題です。
 
 ## 特許版：画像から直接方向を読み取る
 
@@ -186,4 +177,4 @@ $$
 
 ## AI ラボの簡易版
 
-AI ラボの車両追跡は、この手法の簡易版です。YOLOv9-c 検出器 1 つと OSNet の特徴だけを使い、対応付けはコンペ版と同じです（実際には効いていなかった方向の制限は省いています）。すべてブラウザの中で動きます。4 つの検出器のアンサンブルと特許の方向回帰モデルは入れていません。前者は遅すぎ、後者はまだ公開された重みがないためです。
+AI ラボの車両追跡は、この手法の簡易版です。YOLOv9-c 検出器 1 つと OSNet の特徴だけを使い、対応付けはコンペ版と同じで、すべてブラウザの中で動きます。4 つの検出器のアンサンブルと特許の方向回帰モデルは入れていません。前者は遅すぎ、後者はまだ公開された重みがないためです。

@@ -118,10 +118,9 @@ $$
 $$
 
 ```python
-def match_features(previous_features, current_features, direction_matrix, threshold=0.5):
+def match_features(previous_features, current_features, threshold=0.5):
     similarity_matrix = 1 - cdist(previous_features, current_features, 'cosine')
     cost_matrix = 1 - similarity_matrix
-    cost_matrix[~direction_matrix] = 1e10          # rule out implausible directions
 
     row_ind, col_ind = linear_sum_assignment(cost_matrix)   # Hungarian algorithm
     return [(r, c) for r, c in zip(row_ind, col_ind)
@@ -135,14 +134,6 @@ Handling cars that leave matters too, or stale tracklets would linger and steal 
 - Each tracklet remembers how far its centre moved last step and makes a **linear guess** of the next position. If it goes unmatched and the guess is outside the picture (1280×720), the car is treated as gone.
 - A tracklet unmatched for **3 frames** in a row is removed as well.
 - When the footage switches to another camera, all tracklets start over. We did not match across cameras: each camera has few samples per car, and cross-camera matching would likely add more errors than it fixed. [Tracklet code](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/Tracker/tacker.py#L63)
-
-### The direction limit: a gap in the competition version
-
-The code has one more idea: a car driving forward in one frame cannot suddenly drive the opposite way in the next. We computed each tracklet's direction from its motion between frames, and refused a match if the candidate's direction differed by more than **120 degrees** (the `direction_matrix` above).
-
-The catch: a car that was **just detected** has only one box, so no motion and no direction. The competition code compared it as a zero vector, so in practice this limit never ruled out a single pair. In other words, the competition result came entirely from appearance matching. [are_directions_opposite](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/Tracker/tacker.py#L50) · [Direction matrix](https://github.com/FanChiMao/Competition-2024-PyTorch-Tracking/blob/main/inference_testset.py#L138)
-
-That gap is exactly what the patent set out to close.
 
 ## The patent: reading direction from the image
 
@@ -186,4 +177,4 @@ Both failures point to the same lesson: at low frame rates, rather than trying t
 
 ## The slimmed-down version in AI Lab
 
-Vehicle tracking in AI Lab is a slimmed-down version of this method: one YOLOv9-c detector plus OSNet features, with the same matching as the competition version (minus the direction limit that had no effect), all running in your browser. The four-detector ensemble and the patent's direction regressor are not included: the first is too slow, and the second has no public weights yet.
+Vehicle tracking in AI Lab is a slimmed-down version of this method: one YOLOv9-c detector plus OSNet features, with the same matching as the competition version, all running in your browser. The four-detector ensemble and the patent's direction regressor are not included: the first is too slow, and the second has no public weights yet.
