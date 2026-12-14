@@ -4,6 +4,7 @@
  */
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { locales, type Locale } from '@/i18n/ui';
+import { starsFor } from '@/lib/github';
 
 export type Article = CollectionEntry<'articles'>;
 
@@ -12,7 +13,11 @@ const split = (id: string) => {
   return { slug, lang: lang as Locale };
 };
 
-/** Published articles in one language, newest first. */
+/**
+ * Published articles in one language: the paper's repo with the most GitHub stars first (counts
+ * fetched once per build), then newest first. Without star counts (no repo, or the fetch failed)
+ * the order is simply newest first.
+ */
 export async function articlesIn(lang: Locale): Promise<(Article & { slug: string })[]> {
   const all = await getCollection('articles', ({ data }) => import.meta.env.DEV || !data.draft);
   const slugs = [...new Set(all.map((a) => split(a.id).slug))];
@@ -20,10 +25,9 @@ export async function articlesIn(lang: Locale): Promise<(Article & { slug: strin
     const missing = locales.filter((l) => !all.some((a) => a.id === `${slug}/${l}`));
     if (missing.length) throw new Error(`Article "${slug}" is missing: ${missing.map((l) => `${slug}/${l}.md`).join(', ')}`);
   }
-  return all
-    .filter((a) => split(a.id).lang === lang)
-    .map((a) => ({ ...a, slug: split(a.id).slug }))
-    .sort((a, b) => b.data.date.localeCompare(a.data.date));
+  const list = all.filter((a) => split(a.id).lang === lang).map((a) => ({ ...a, slug: split(a.id).slug }));
+  const stars = new Map(await Promise.all(list.map(async (a) => [a.slug, (await starsFor(a.data.links.code)) ?? -1] as const)));
+  return list.sort((a, b) => stars.get(b.slug)! - stars.get(a.slug)! || b.data.date.localeCompare(a.data.date));
 }
 
 /** Reading time in minutes: about 400 CJK characters or 220 words a minute, code included. */

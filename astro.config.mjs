@@ -3,6 +3,8 @@ import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import icon from 'astro-icon';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { satteri } from '@astrojs/markdown-satteri';
+import { articleHast } from './src/lib/article-markdown.mjs';
 
 /** A chapter with no published posts yet is noindex (see its view), so keep it out of the sitemap too. */
 /** @param {string} dir */
@@ -20,7 +22,11 @@ export default defineConfig({
   compressHTML: true,
   build: { format: 'directory' },
   // Articles' code blocks carry both themes; the page shows the one matching the site's theme.
-  markdown: { shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false } },
+  markdown: {
+    shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false },
+    // Article math, tables and source links (the plugin only touches src/content/articles).
+    processor: satteri({ features: { math: true }, hastPlugins: [articleHast] }),
+  },
   // The AI Lab worker loads ONNX Runtime with import(): keep workers as ES modules in the build too.
   vite: { worker: { format: 'es' } },
   integrations: [

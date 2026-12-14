@@ -2,6 +2,7 @@
 title: 'SUNet 論文解讀：把 Swin Transformer 放進 UNet 做影像去噪'
 description: 'SUNet 是我在 ISCAS 2022 發表的影像去噪模型。這篇用白話介紹它的動機、Swin Transformer 與 UNet 的結合方式、為了避免棋盤格偽影設計的 Dual up-sample，以及訓練方法和實驗結果。'
 date: '2026-12-14'
+topic: 'denoising'
 tags: ['影像去噪', 'Swin Transformer', 'UNet', '論文解讀']
 cover: ./images/cover.png
 coverAlt: 'SUNet 的整體架構圖：雜訊影像經過 3×3 卷積、多個 Swin Transformer Block、Patch Merging 與 Dual up-sample，輸出乾淨影像'
@@ -20,13 +21,13 @@ SUNet 是我在中興大學讀碩士時，和 Tsung-Jung Liu、Kuan-Hsien Liu �
 
 數位影像的雜訊來自感光元件、類比訊號放大和壓縮等環節。研究上最常用的設定是**加成性白高斯雜訊**（AWGN）：
 
-```
-Y = X + N，N ~ 高斯分佈(0, σ²)
-```
+$$
+Y = X + N, \qquad N \sim \mathcal{N}(0,\, \sigma^2)
+$$
 
-`X` 是乾淨影像，`Y` 是我們拿到的雜訊影像，`σ` 越大雜訊越強。去噪模型要做的，就是從 `Y` 估計出 `X`。這是一個 ill-posed 問題：同一張雜訊影像可能對應無數張乾淨影像，模型必須從大量資料中學到「自然影像應該長什麼樣子」。
+$X$ 是乾淨影像，$Y$ 是我們拿到的雜訊影像，$\sigma$ 越大雜訊越強。去噪模型要做的，就是從 $Y$ 估計出 $X$。這是一個 ill-posed 問題：同一張雜訊影像可能對應無數張乾淨影像，模型必須從大量資料中學到「自然影像應該長什麼樣子」。
 
-2017 年的 DnCNN 之後，這個領域幾乎都是卷積神經網路（CNN）的天下。但 2021 年 Swin Transformer 在分類、偵測、分割等高階視覺任務上超越了 CNN，於是我想問一個很直接的問題：**它在影像修復這種低階任務上也行得通嗎？**
+2017 年的 DnCNN 之後，這個領域幾乎都是卷積神經網路（CNN）的天下。但 2021 年 Swin Transformer 在分類、偵測、分割等高階視覺任務上超越了 CNN，於是我想問一個很直接的問題：**它在影像修復這種低階任務上也行得通嗎？** [論文 §I](https://arxiv.org/html/2202.14009#S1)
 
 ## 為什麼選 Swin Transformer
 
@@ -38,7 +39,7 @@ Swin Transformer 的做法是把注意力限制在**固定大小的視窗**裡�
 
 *Swin Transformer Layer。兩層一組：第一層用一般視窗（W-MSA），第二層用錯開的視窗（SW-MSA）。*
 
-比起卷積固定大小的感受野，視窗注意力可以依內容決定要參考哪些像素，這正是去噪需要的：在平坦區域大範圍平均，在邊緣和紋理處則要很小心。
+比起卷積固定大小的感受野，視窗注意力可以依內容決定要參考哪些像素，這正是去噪需要的：在平坦區域大範圍平均，在邊緣和紋理處則要很小心。 [論文 §II-C](https://arxiv.org/html/2202.14009#S2.SS3) · [論文 §III-B](https://arxiv.org/html/2202.14009#S3.SS2)
 
 ## SUNet 的架構
 
@@ -52,7 +53,7 @@ SUNet 把 UNet 裡的卷積區塊，換成 Swin Transformer Block。整個網路
 2. **UNet 特徵擷取**：編碼器用 Swin Transformer Block 擷取特徵，用 Patch Merging 下採樣（把 2×2 相鄰的 patch 串接起來，再用線性層調整通道數）；解碼器用 Dual up-sample 上採樣，並透過 skip connection 接回編碼器同一層的特徵。
 3. **重建**：最後一層 3×3 卷積，把特徵轉回 RGB 影像。
 
-訓練時用的設定（`training.yaml`）：輸入 256×256、patch 大小 4、視窗大小 8、embedding 維度 96，每個 Swin Transformer Block 有 8 層 Swin Transformer Layer、8 個注意力頭。
+訓練時用的設定（`training.yaml`）：輸入 256×256、patch 大小 4、視窗大小 8、embedding 維度 96，每個 Swin Transformer Block 有 8 層 Swin Transformer Layer、8 個注意力頭。 [論文 §III-A](https://arxiv.org/html/2202.14009#S3.SS1) · [SUNet 實作](https://github.com/FanChiMao/SUNet/blob/main/model/SUNet_detail.py#L566)
 
 ### Dual up-sample：為什麼不用轉置卷積
 
@@ -67,7 +68,7 @@ SUNet 把 UNet 裡的卷積區塊，換成 Swin Transformer Block。整個網路
 - **雙線性插值**：不會有棋盤格，但結果偏平滑。
 - **PixelShuffle**（子像素卷積）：把通道重新排列成空間解析度，可學習、保留細節。
 
-兩條路徑的輸出串接後，用 1×1 卷積融合。以下是倍率為 2 時的程式碼（從原始碼簡化，拿掉了 token 和影像格式之間的轉換）：
+兩條路徑的輸出串接後，用 1×1 卷積融合。以下是倍率為 2 時的程式碼（從原始碼簡化，拿掉了 token 和影像格式之間的轉換）： [論文 §III-C](https://arxiv.org/html/2202.14009#S3.SS3) · [UpSample 實作](https://github.com/FanChiMao/SUNet/blob/main/model/SUNet_detail.py#L335)
 
 ```python
 class UpSample(nn.Module):
@@ -100,11 +101,11 @@ class UpSample(nn.Module):
 - **雜訊**：每個 patch 加上 σ 隨機介於 5 到 50 的高斯雜訊，所以**一個模型處理所有雜訊強度**，不用為每個 σ 各訓練一個。
 - **損失函數**：L1 loss（逐像素的絕對誤差）。
 - **最佳化**：Adam，學習率從 2×10⁻⁴ 經 warmup 後以 cosine 衰減到 10⁻⁶。
-- **硬體**：論文實驗用單張 GTX 1080 Ti，PyTorch 1.8.0，從頭訓練、不用任何預訓練權重。
+- **硬體**：論文實驗用單張 GTX 1080 Ti，PyTorch 1.8.0，從頭訓練、不用任何預訓練權重。 [論文 §IV-B](https://arxiv.org/html/2202.14009#S4.SS2) · [training.yaml](https://github.com/FanChiMao/SUNet/blob/main/training.yaml)
 
 ## 實驗結果
 
-測試集是 CBSD68（68 張彩色影像）和 Kodak24（24 張），雜訊強度 σ = 10、30、50。下表是 PSNR（dB）/ SSIM，數字取自論文的 Table I：
+測試集是 CBSD68（68 張彩色影像）和 Kodak24（24 張），雜訊強度 σ = 10、30、50。下表是 PSNR（dB）/ SSIM，數字取自論文的 Table I： [論文 Table I](https://arxiv.org/html/2202.14009#S3.T1)
 
 **CBSD68**
 
@@ -149,6 +150,6 @@ class UpSample(nn.Module):
 
 SUNet 最常被問到的問題是：「為什麼只能輸入 256×256？」
 
-原因在 Swin Transformer 的實作：錯開視窗時需要的**注意力遮罩**（attention mask）是在建立模型時，依照訓練解析度預先算好的。換一個尺寸，遮罩就對不上了。所以 repo 裡另外提供了 `demo_any_resolution.py`，用重疊的滑動視窗切塊處理任意大小的影像，避免塊與塊之間出現接縫。
+原因在 Swin Transformer 的實作：錯開視窗時需要的**注意力遮罩**（attention mask）是在建立模型時，依照訓練解析度預先算好的。換一個尺寸，遮罩就對不上了。所以 repo 裡另外提供了 `demo_any_resolution.py`，用重疊的滑動視窗切塊處理任意大小的影像，避免塊與塊之間出現接縫。 [demo_any_resolution.py](https://github.com/FanChiMao/SUNet/blob/main/demo_any_resolution.py)
 
 另一個限制是參數量：99M 在比較表中是最大的。這是因為自注意力的權重不像卷積核那樣在空間上共用，每一層都需要自己的投影矩陣。

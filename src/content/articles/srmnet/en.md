@@ -2,6 +2,7 @@
 title: 'SRMNet Explained: Real Image Denoising with an M-Net and Selective Residual Blocks'
 description: 'SRMNet is the real image denoiser I published at EUSIPCO 2022. This article covers the problem it targets, the M-Net architecture it builds on U-Net, the Selective Residual Block that replaces dense connections, and its results on synthetic and real noise.'
 date: '2026-12-14'
+topic: 'denoising'
 tags: ['Image denoising', 'Real noise', 'CNN', 'Paper explained']
 cover: ./images/cover.png
 coverAlt: 'The SRMNet architecture: a four-level M-Net with a Selective Residual Block at each level, and SKFF fusing the scales at the end'
@@ -22,11 +23,11 @@ The most common setting in denoising research is additive white Gaussian noise (
 
 When a phone shoots in the dark, the noise comes from the randomness of light itself (shot noise), plus thermal and read noise in the sensor. Then it goes through demosaicing, white balance, tone curves and compression. The result is noise whose strength depends on brightness, which is correlated across colour channels, and which has spatial structure. A model trained only on AWGN usually does little against it.
 
-So SRMNet is a **blind denoiser**: it does not need to know the noise level at test time, and the same architecture is trained once on synthetic Gaussian noise and once on real smartphone noise (the SIDD dataset).
+So SRMNet is a **blind denoiser**: it does not need to know the noise level at test time, and the same architecture is trained once on synthetic Gaussian noise and once on real smartphone noise (the SIDD dataset). [Paper §1](https://arxiv.org/html/2203.01645#S1)
 
 ## The motivation: accuracy versus computation
 
-Many of the best CNN denoisers at the time were built on the **Residual Dense Block (RDB)**: DHDN, DIDN and RDUNet, for example. An RDB concatenates the outputs of all previous layers and passes them on. The features are rich, but the channel count keeps growing, and so does the computation: in the paper's comparison these models sit between 800G and 1500G FLOPs for a 256×256 input.
+Many of the best CNN denoisers at the time were built on the **Residual Dense Block (RDB)**: DHDN, DIDN and RDUNet, for example. An RDB concatenates the outputs of all previous layers and passes them on. The features are rich, but the channel count keeps growing, and so does the computation: in the paper's comparison these models sit between 800G and 1500G FLOPs for a 256×256 input. [Paper Table 1](https://arxiv.org/html/2203.01645#S4.T1)
 
 Stacking more layers often buys very little extra score. SRMNet asks whether it can keep what is good about these architectures while cutting the computation sharply. It does two things:
 
@@ -44,7 +45,7 @@ It is a four-level hierarchy with 96 feature channels at the first level:
 - **Encoder**: each level extracts features with an SRB, then halves the resolution with Pixel Unshuffle.
 - **The M-Net's "left leg"**: the input image is also bilinearly scaled to 1/2, 1/4 and 1/8. Each copy goes through a shared 3×3 convolution and is concatenated onto the features of the matching level. Deeper levels therefore see the original image at their own resolution, not only what the level above passed down.
 - **Decoder**: Pixel Shuffle doubles the resolution, the result is concatenated with the encoder features of the same level, and another SRB follows.
-- **Multi-scale fusion**: every decoder level is scaled back to full resolution, and **SKFF** (Selective Kernel Feature Fusion) fuses the four scales. A 3×3 convolution follows, and the result is added back to the input, so the model learns the noise residual.
+- **Multi-scale fusion**: every decoder level is scaled back to full resolution, and **SKFF** (Selective Kernel Feature Fusion) fuses the four scales. A 3×3 convolution follows, and the result is added back to the input, so the model learns the noise residual. [Paper §3.2](https://arxiv.org/html/2203.01645#S3.SS2) · [SRMNet code](https://github.com/FanChiMao/SRMNet/blob/main/SRMNet.py#L139)
 
 ### What SRMNet borrows from M-Net
 
@@ -53,7 +54,7 @@ M-Net was first proposed for medical image segmentation and later used for finge
 Taking it as is for denoising has two problems, and SRMNet changes one thing for each:
 
 1. **One kind of down-sampling everywhere**: the original M-Net uses 2×2 max pooling both in the U-Net path and in the legs. SRMNet uses Pixel Unshuffle in the main path and bilinear scaling in the leg, so the two feature sources it concatenates are more varied.
-2. **Too much concatenation**: the original M-Net concatenates high-dimensional features throughout the decoder, so the shallow levels get very wide and costly. Its authors had to shrink the input size and feature dimensions to cope. SRMNet ends with SKFF instead, a weighted fusion that does not stack all the features together.
+2. **Too much concatenation**: the original M-Net concatenates high-dimensional features throughout the decoder, so the shallow levels get very wide and costly. Its authors had to shrink the input size and feature dimensions to cope. SRMNet ends with SKFF instead, a weighted fusion that does not stack all the features together. [Paper §3.1](https://arxiv.org/html/2203.01645#S3.SS1)
 
 ### The Selective Residual Block
 
@@ -68,9 +69,9 @@ The SRB starts from the RDB. Where an RDB concatenates a layer's input with its 
 3. Apply a softmax across the two, so v1 + v2 = 1 for each channel.
 4. Multiply f_r and f_m by their weights and sum them.
 
-Because the inputs are added rather than concatenated, **the channel count stays the same**, and the convolutions after it do not keep getting wider. Three of these sub-blocks are followed by a convolution and a long residual connection through a 1×1 convolution.
+Because the inputs are added rather than concatenated, **the channel count stays the same**, and the convolutions after it do not keep getting wider. Three of these sub-blocks are followed by a convolution and a long residual connection through a 1×1 convolution. [Paper §3.3](https://arxiv.org/html/2203.01645#S3.SS3)
 
-In the code the change is a single line, and the RDB version is still there as a comment:
+In the code the change is a single line, and the RDB version is still there as a comment: [DenseLayer code](https://github.com/FanChiMao/SRMNet/blob/main/SRMNet.py#L109)
 
 ```python
 class DenseLayer(nn.Module):
@@ -94,7 +95,7 @@ class DenseLayer(nn.Module):
 
 Pixel Unshuffle moves the four pixels of each 2×2 block into the channel dimension. The resolution halves but **no information is thrown away**; Pixel Shuffle does the reverse. Unlike max pooling or a strided convolution, nothing is discarded while down-sampling.
 
-The paper also notes a detail: at deeper levels, the bilinear features make up a smaller share than the Pixel Unshuffle features, which can leave them unbalanced. These features then pass through an SRB, whose SKFF can raise the weight of the bilinear features and bring the two back into balance.
+The paper also notes a detail: at deeper levels, the bilinear features make up a smaller share than the Pixel Unshuffle features, which can leave them unbalanced. These features then pass through an SRB, whose SKFF can raise the weight of the bilinear features and bring the two back into balance. [Paper §3.4](https://arxiv.org/html/2203.01645#S3.SS4)
 
 ## Training
 
@@ -104,13 +105,13 @@ The same architecture is trained twice:
 - **Real noise**: 320 high-resolution images from SIDD (noisy smartphone photos and their clean counterparts), also cut into 256×256 patches.
 - **Loss**: the Charbonnier loss, a smooth version of L1, with ε = 10⁻³.
 - **Optimiser**: Adam, with the learning rate warmed up over 3 epochs to 10⁻⁴ and then decayed with a cosine schedule to 10⁻⁶, for 100 epochs.
-- **Hardware**: a single GTX 1080 Ti with PyTorch 1.8.0, trained from scratch.
+- **Hardware**: a single GTX 1080 Ti with PyTorch 1.8.0, trained from scratch. [Paper §4.1-4.2](https://arxiv.org/html/2203.01645#S4.SS1) · [training.yaml](https://github.com/FanChiMao/SRMNet/blob/main/training.yaml)
 
 ## Results
 
 ### Gaussian noise
 
-The test sets are CBSD68 and Kodak24. The tables show PSNR (dB) / SSIM, taken from Table 1 of the paper, for the models closest to SRMNet:
+The test sets are CBSD68 and Kodak24. The tables show PSNR (dB) / SSIM, taken from Table 1 of the paper, for the models closest to SRMNet: [Paper Table 1](https://arxiv.org/html/2203.01645#S4.T1)
 
 **CBSD68**
 
@@ -153,7 +154,7 @@ A few observations:
 
 ### Real noise
 
-SIDD is tested on its 1,280 validation patches. DND is tested with the model trained on SIDD, without any DND training data. The numbers are from Table 2 of the paper; methods marked ∗ used extra training data:
+SIDD is tested on its 1,280 validation patches. DND is tested with the model trained on SIDD, without any DND training data. The numbers are from Table 2 of the paper; methods marked ∗ used extra training data: [Paper Table 2](https://arxiv.org/html/2203.01645#S4.T2)
 
 | Method | SIDD | DND |
 | --- | --- | --- |
@@ -167,7 +168,7 @@ SIDD is tested on its 1,280 validation patches. DND is tested with the model tra
 | MIRNet | 39.72 / 0.959 | 39.88 / 0.956 |
 | **SRMNet** | **39.72 / 0.959** | 39.44 / 0.951 |
 
-On SIDD, SRMNet matches MIRNet, the best model at the time. The speed difference is clearer (Table 3 of the paper, measured on a GTX 1080 Ti):
+On SIDD, SRMNet matches MIRNet, the best model at the time. The speed difference is clearer (Table 3 of the paper, measured on a GTX 1080 Ti): [Paper Table 3](https://arxiv.org/html/2203.01645#S4.T3)
 
 | Method | SIDD PSNR | FLOPs | Inference time |
 | --- | --- | --- | --- |
@@ -185,7 +186,7 @@ On DND, though, SRMNet's 39.44 dB falls behind MIRNet, MPRNet and several method
 
 *The top row is Gaussian noise on CBSD68 and the bottom row is real noise on SIDD (PSNR/SSIM measured on the crop). SRMNet has the highest PSNR and SSIM in both.*
 
-The bottom row shows that DnCNN, trained only on Gaussian noise, does almost nothing against real noise (20.76 dB). That is exactly why real noise needs its own treatment.
+The bottom row shows that DnCNN, trained only on Gaussian noise, does almost nothing against real noise (20.76 dB). That is exactly why real noise needs its own treatment. [Paper Fig. 4](https://arxiv.org/html/2203.01645#S4.F4)
 
 ## How it relates to SUNet
 

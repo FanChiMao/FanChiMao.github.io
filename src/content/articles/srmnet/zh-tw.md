@@ -2,6 +2,7 @@
 title: 'SRMNet 論文解讀：用 M-Net 與選擇性殘差區塊做真實影像去噪'
 description: 'SRMNet 是我在 EUSIPCO 2022 發表的真實影像去噪模型。這篇介紹它想解決的問題、從 U-Net 改良而來的 M-Net 架構、取代密集連接的 Selective Residual Block，以及在合成與真實雜訊資料集上的實驗結果。'
 date: '2026-12-14'
+topic: 'denoising'
 tags: ['影像去噪', '真實雜訊', 'CNN', '論文解讀']
 cover: ./images/cover.png
 coverAlt: 'SRMNet 的整體架構圖：四層的 M-Net，每層有 Selective Residual Block，最後用 SKFF 融合多尺度特徵'
@@ -22,11 +23,11 @@ SRMNet（Selective Residual M-Net）是我在中興大學讀碩士時，和 Tsun
 
 手機在暗處拍照時，雜訊來自光子本身的隨機性（shot noise）、感光元件的熱雜訊和讀取雜訊，接著還要經過去馬賽克、白平衡、色調曲線和壓縮。結果是雜訊的強度會隨亮度變化、在色彩通道之間互相關聯，而且有空間上的結構。只用 AWGN 訓練的模型，遇到這種雜訊通常效果有限。
 
-所以 SRMNet 是一個**盲去噪**（blind denoising）模型：測試時不需要知道雜訊強度，同一套架構分別用合成的高斯雜訊和真實的手機雜訊（SIDD 資料集）訓練。
+所以 SRMNet 是一個**盲去噪**（blind denoising）模型：測試時不需要知道雜訊強度，同一套架構分別用合成的高斯雜訊和真實的手機雜訊（SIDD 資料集）訓練。 [論文 §1](https://arxiv.org/html/2203.01645#S1)
 
 ## 動機：準確度與計算量的平衡
 
-當時表現好的 CNN 去噪模型，很多都建立在 **Residual Dense Block（RDB）** 上，例如 DHDN、DIDN、RDUNet。RDB 把前面每一層的輸出都串接（concatenate）起來往後傳，特徵很豐富，代價是通道數一路變大，計算量也跟著膨脹：論文比較表中這幾個模型都在 800G 到 1500G FLOPs 之間（256×256 輸入）。
+當時表現好的 CNN 去噪模型，很多都建立在 **Residual Dense Block（RDB）** 上，例如 DHDN、DIDN、RDUNet。RDB 把前面每一層的輸出都串接（concatenate）起來往後傳，特徵很豐富，代價是通道數一路變大，計算量也跟著膨脹：論文比較表中這幾個模型都在 800G 到 1500G FLOPs 之間（256×256 輸入）。 [論文 Table 1](https://arxiv.org/html/2203.01645#S4.T1)
 
 而多疊幾層換來的分數提升往往很小。SRMNet 想回答的問題是：能不能保留這類架構的優點，但把計算量大幅降下來？做法有兩個：
 
@@ -44,7 +45,7 @@ SRMNet（Selective Residual M-Net）是我在中興大學讀碩士時，和 Tsun
 - **編碼器**：每一層先經過 SRB 擷取特徵，再用 Pixel Unshuffle 把解析度減半。
 - **M-Net 的「左腿」**：輸入影像同時用雙線性內插縮小成 1/2、1/4、1/8，各自經過一個共用權重的 3×3 卷積後，串接到對應層的特徵上。這樣較深的層除了上一層傳下來的特徵，也能直接看到該解析度的原始影像。
 - **解碼器**：用 Pixel Shuffle 把解析度放大，和編碼器同一層的特徵串接後，再經過一個 SRB。
-- **多尺度融合**：解碼器每一層的輸出都放大回原始解析度，最後用 **SKFF**（Selective Kernel Feature Fusion）融合四個尺度，經過 3×3 卷積後加回輸入影像，也就是模型學的是「雜訊殘差」。
+- **多尺度融合**：解碼器每一層的輸出都放大回原始解析度，最後用 **SKFF**（Selective Kernel Feature Fusion）融合四個尺度，經過 3×3 卷積後加回輸入影像，也就是模型學的是「雜訊殘差」。 [論文 §3.2](https://arxiv.org/html/2203.01645#S3.SS2) · [SRMNet 實作](https://github.com/FanChiMao/SRMNet/blob/main/SRMNet.py#L139)
 
 ### 從 M-Net 借來的想法
 
@@ -53,7 +54,7 @@ M-Net 最早是為醫學影像分割提出的，之後也被用在指紋影像�
 直接搬來做去噪有兩個問題，SRMNet 各做了一個改動：
 
 1. **下採樣方式太單一**：原本的 M-Net 在 U-Net 主幹和兩側都用 2×2 max pooling。SRMNet 改成主幹用 Pixel Unshuffle、側邊用雙線性內插，讓串接在一起的兩種特徵來源更多樣。
-2. **串接太多、太貴**：原本的 M-Net 在解碼端把高維特徵全部串接，淺層的通道數特別大，參數和計算量都很高，原作者只好靠縮小輸入尺寸和特徵維度來壓。SRMNet 在最後改用 SKFF 做加權融合，不需要把所有特徵疊在一起。
+2. **串接太多、太貴**：原本的 M-Net 在解碼端把高維特徵全部串接，淺層的通道數特別大，參數和計算量都很高，原作者只好靠縮小輸入尺寸和特徵維度來壓。SRMNet 在最後改用 SKFF 做加權融合，不需要把所有特徵疊在一起。 [論文 §3.1](https://arxiv.org/html/2203.01645#S3.SS1)
 
 ### Selective Residual Block
 
@@ -68,9 +69,9 @@ SRB 是從 RDB 改來的。RDB 在每一層把「輸入」和「這一層的輸�
 3. 在兩組權重之間做 softmax，所以同一個通道的 v1 + v2 = 1。
 4. 用權重分別乘上 f_r、f_m 後相加，得到輸出。
 
-因為是相加而不是串接，**通道數維持不變**，後面的卷積不會越來越胖。三個這樣的子區塊之後，再接一個卷積，並加上一條帶 1×1 卷積的長距離殘差連接。
+因為是相加而不是串接，**通道數維持不變**，後面的卷積不會越來越胖。三個這樣的子區塊之後，再接一個卷積，並加上一條帶 1×1 卷積的長距離殘差連接。 [論文 §3.3](https://arxiv.org/html/2203.01645#S3.SS3)
 
-程式碼裡這個改動只有一行，原本 RDB 的寫法還留在註解裡：
+程式碼裡這個改動只有一行，原本 RDB 的寫法還留在註解裡： [DenseLayer 實作](https://github.com/FanChiMao/SRMNet/blob/main/SRMNet.py#L109)
 
 ```python
 class DenseLayer(nn.Module):
@@ -94,7 +95,7 @@ class DenseLayer(nn.Module):
 
 Pixel Unshuffle 把每個 2×2 區塊的四個像素搬到通道維度，解析度減半但**不丟掉任何資訊**；Pixel Shuffle 則反過來。和 max pooling 或步長卷積相比，這樣的縮放不會在下採樣時直接捨棄像素。
 
-論文裡也提到一個細節：較深的層裡，來自雙線性內插的特徵比例比 Pixel Unshuffle 的少，可能造成不平衡。這些特徵接著會經過 SRB，由其中的 SKFF 調高雙線性特徵的權重，把比例拉回平衡。
+論文裡也提到一個細節：較深的層裡，來自雙線性內插的特徵比例比 Pixel Unshuffle 的少，可能造成不平衡。這些特徵接著會經過 SRB，由其中的 SKFF 調高雙線性特徵的權重，把比例拉回平衡。 [論文 §3.4](https://arxiv.org/html/2203.01645#S3.SS4)
 
 ## 訓練方式
 
@@ -104,13 +105,13 @@ Pixel Unshuffle 把每個 2×2 區塊的四個像素搬到通道維度，解析�
 - **真實雜訊**：使用 SIDD 資料集的 320 張高解析度影像（手機實拍的雜訊影像與對應的乾淨影像），同樣切成 256×256 的 patch。
 - **損失函數**：Charbonnier loss，也就是平滑版的 L1，ε 設為 10⁻³。
 - **最佳化**：Adam，學習率從 10⁻⁴ 經 3 個 epoch 的 warmup 後，以 cosine 衰減到 10⁻⁶，共 100 個 epoch。
-- **硬體**：單張 GTX 1080 Ti，PyTorch 1.8.0，從頭訓練。
+- **硬體**：單張 GTX 1080 Ti，PyTorch 1.8.0，從頭訓練。 [論文 §4.1-4.2](https://arxiv.org/html/2203.01645#S4.SS1) · [training.yaml](https://github.com/FanChiMao/SRMNet/blob/main/training.yaml)
 
 ## 實驗結果
 
 ### 高斯雜訊
 
-測試集是 CBSD68 和 Kodak24，表格是 PSNR（dB）/ SSIM，數字取自論文的 Table 1。這裡列出和 SRMNet 最接近的幾個模型：
+測試集是 CBSD68 和 Kodak24，表格是 PSNR（dB）/ SSIM，數字取自論文的 Table 1。這裡列出和 SRMNet 最接近的幾個模型： [論文 Table 1](https://arxiv.org/html/2203.01645#S4.T1)
 
 **CBSD68**
 
@@ -153,7 +154,7 @@ Pixel Unshuffle 把每個 2×2 區塊的四個像素搬到通道維度，解析�
 
 ### 真實雜訊
 
-SIDD 用 1280 個驗證 patch 測試；DND 則是用 SIDD 訓練好的模型直接去測，沒有用 DND 的資料訓練。數字取自論文 Table 2，標 ∗ 的方法使用了額外的訓練資料：
+SIDD 用 1280 個驗證 patch 測試；DND 則是用 SIDD 訓練好的模型直接去測，沒有用 DND 的資料訓練。數字取自論文 Table 2，標 ∗ 的方法使用了額外的訓練資料： [論文 Table 2](https://arxiv.org/html/2203.01645#S4.T2)
 
 | 方法 | SIDD | DND |
 | --- | --- | --- |
@@ -167,7 +168,7 @@ SIDD 用 1280 個驗證 patch 測試；DND 則是用 SIDD 訓練好的模型直�
 | MIRNet | 39.72 / 0.959 | 39.88 / 0.956 |
 | **SRMNet** | **39.72 / 0.959** | 39.44 / 0.951 |
 
-在 SIDD 上，SRMNet 和當時最好的 MIRNet 分數相同。速度上的差距更明顯（論文 Table 3，在 GTX 1080 Ti 上測量）：
+在 SIDD 上，SRMNet 和當時最好的 MIRNet 分數相同。速度上的差距更明顯（論文 Table 3，在 GTX 1080 Ti 上測量）： [論文 Table 3](https://arxiv.org/html/2203.01645#S4.T3)
 
 | 方法 | SIDD PSNR | FLOPs | 推論時間 |
 | --- | --- | --- | --- |
@@ -185,7 +186,7 @@ SRMNet 只用了 MIRNet 約 36% 的計算量，速度大約快 3 倍。
 
 *上排是 CBSD68 的高斯雜訊，下排是 SIDD 的真實雜訊（PSNR/SSIM 以局部區塊計算）。兩組比較中 SRMNet 的 PSNR 和 SSIM 都是最高。*
 
-下排可以看到，只用高斯雜訊訓練的 DnCNN 面對真實雜訊幾乎沒有作用（20.76 dB），這正是真實雜訊需要另外處理的原因。
+下排可以看到，只用高斯雜訊訓練的 DnCNN 面對真實雜訊幾乎沒有作用（20.76 dB），這正是真實雜訊需要另外處理的原因。 [論文 Fig. 4](https://arxiv.org/html/2203.01645#S4.F4)
 
 ## 和 SUNet 的關係
 

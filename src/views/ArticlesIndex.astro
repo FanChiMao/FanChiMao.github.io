@@ -6,6 +6,7 @@ import Base from '@/layouts/Base.astro';
 import Nav from '@/components/Nav.astro';
 import Footer from '@/components/Footer.astro';
 import { articlesUi } from '@/i18n/articles';
+import { articleTopics } from '@/content.config';
 import { localeMeta, localePath, ui, type Locale } from '@/i18n/ui';
 import { articlesIn, minutes } from '@/lib/articles';
 import { breadcrumbs, graph, pageUrl, personRef, taipeiDay, websiteRef } from '@/lib/seo';
@@ -17,6 +18,8 @@ const { lang } = Astro.props;
 const a = articlesUi[lang];
 const path = '/articles/';
 const list = await articlesIn(lang);
+// Topics in filter order, only those with articles, each with its count.
+const topics = articleTopics.map((t) => ({ key: t, n: list.filter((x) => x.data.topic === t).length })).filter((t) => t.n > 0);
 const dateFmt = new Intl.DateTimeFormat(localeMeta[lang].htmlLang, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 const day = (iso: string) => dateFmt.format(new Date(`${iso}T00:00:00Z`));
 
@@ -59,22 +62,43 @@ const jsonLd = graph(
     </header>
     <div class="container">
       {list.length === 0 && <p class="arts__empty">{a.empty}</p>}
+      {
+        topics.length > 1 && (
+          <div class="arts__filters" role="group" aria-label={a.filter} data-filters hidden>
+            <button type="button" data-filter="all" aria-pressed="true">
+              {a.allTopics}
+              <span class="arts__count">{list.length}</span>
+            </button>
+            {topics.map((t) => (
+              <button type="button" data-filter={t.key} aria-pressed="false">
+                {a.topics[t.key]}
+                <span class="arts__count">{t.n}</span>
+              </button>
+            ))}
+          </div>
+        )
+      }
       <ul class="arts__list">
         {
           list.map((x) => (
-            <li>
+            <li data-topic={x.data.topic}>
               <a class="arts__card" href={localePath(lang, `/articles/${x.slug}/`)}>
                 <div class="arts__cover">
                   <Image src={x.data.cover} alt={x.data.coverAlt} widths={[480, 800]} sizes="(min-width: 760px) 360px, 100vw" />
                 </div>
                 <div class="arts__body">
                   <p class="arts__meta">
-                    <time datetime={x.data.date}>{day(x.data.date)}</time>
+                    <span class="arts__topic">{a.topics[x.data.topic]}</span>
+                    <span>{a.written} <time datetime={x.data.date}>{day(x.data.date)}</time></span>
                     <span>{a.minutes(minutes(x.body ?? '', lang))}</span>
                   </p>
                   <h2 class="arts__name">{x.data.title}</h2>
                   <p class="arts__desc">{x.data.description}</p>
-                  {x.data.tags.length > 0 && <ul class="arts__tags">{x.data.tags.slice(0, 4).map((tag) => <li>{tag}</li>)}</ul>}
+                  {(() => {
+                    // The topic is already shown above; skip a tag that only repeats it.
+                    const tags = x.data.tags.filter((tag) => tag !== a.topics[x.data.topic]).slice(0, 4);
+                    return tags.length > 0 && <ul class="arts__tags">{tags.map((tag) => <li>{tag}</li>)}</ul>;
+                  })()}
                   <span class="arts__more">
                     {a.read}
                     <Icon name="lucide:arrow-right" />
@@ -89,6 +113,33 @@ const jsonLd = graph(
   </main>
   <Footer {lang} {path} />
 </Base>
+
+<script>
+  import { onPage } from '@/lib/page';
+
+  // Topic filter, as on the gallery: without JS the buttons stay hidden and every article shows.
+  // The choice lives in the URL hash (e.g. #tracking) so it can be linked, also from an article.
+  onPage(() => {
+    const bar = document.querySelector<HTMLElement>('[data-filters]');
+    if (!bar) return;
+    const items = [...document.querySelectorAll<HTMLElement>('.arts__list > [data-topic]')];
+    const buttons = [...bar.querySelectorAll<HTMLButtonElement>('[data-filter]')];
+    bar.hidden = false;
+    const apply = (topic: string) => {
+      if (!buttons.some((b) => b.dataset.filter === topic)) topic = 'all';
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === topic)));
+      items.forEach((li) => (li.hidden = topic !== 'all' && li.dataset.topic !== topic));
+    };
+    bar.addEventListener('click', (ev) => {
+      const b = (ev.target as Element).closest<HTMLButtonElement>('[data-filter]');
+      if (!b) return;
+      const topic = b.dataset.filter!;
+      history.replaceState(history.state, '', topic === 'all' ? location.pathname : `#${topic}`);
+      apply(topic);
+    });
+    apply(location.hash.slice(1) || 'all');
+  });
+</script>
 
 <style>
   .arts {
@@ -117,6 +168,51 @@ const jsonLd = graph(
   }
   .arts__empty {
     color: var(--muted);
+  }
+  .arts__filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+  }
+  .arts__filters[hidden] {
+    display: none;
+  }
+  .arts__filters button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.4rem 0.9rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 0.88rem;
+    transition:
+      background-color 0.2s,
+      color 0.2s,
+      border-color 0.2s;
+  }
+  .arts__filters button:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .arts__filters button[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-contrast);
+  }
+  .arts__count {
+    font-size: 0.75rem;
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+  }
+  .arts__list > [hidden] {
+    display: none;
+  }
+  .arts__topic {
+    color: var(--accent);
+    font-weight: 600;
   }
   .arts__list {
     display: grid;

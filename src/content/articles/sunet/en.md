@@ -2,6 +2,7 @@
 title: 'SUNet Explained: a Swin Transformer UNet for Image Denoising'
 description: 'SUNet is the image denoiser I published at ISCAS 2022. This article explains it in plain words: the motivation, how it combines the Swin Transformer with a UNet, the dual up-sample designed against checkerboard artifacts, and the training and results.'
 date: '2026-12-14'
+topic: 'denoising'
 tags: ['Image Denoising', 'Swin Transformer', 'UNet', 'Paper']
 cover: ./images/cover.png
 coverAlt: 'Overall architecture of SUNet: a noisy image goes through a 3×3 convolution, Swin Transformer blocks, patch merging and dual up-sample, and comes out clean'
@@ -20,13 +21,13 @@ SUNet is an image denoising model I published at **ISCAS 2022** during my master
 
 Noise in digital images comes from the sensor, analogue amplification, compression and more. The most common setting in research is **additive white Gaussian noise** (AWGN):
 
-```
-Y = X + N,  N ~ Gaussian(0, σ²)
-```
+$$
+Y = X + N, \qquad N \sim \mathcal{N}(0,\, \sigma^2)
+$$
 
-`X` is the clean image, `Y` the noisy one we get, and a larger `σ` means stronger noise. A denoiser estimates `X` from `Y`. It is an ill-posed problem: one noisy image matches countless clean ones, so the model has to learn from data what natural images look like.
+$X$ is the clean image, $Y$ the noisy one we get, and a larger $\sigma$ means stronger noise. A denoiser estimates $X$ from $Y$. It is an ill-posed problem: one noisy image matches countless clean ones, so the model has to learn from data what natural images look like.
 
-Since DnCNN in 2017, the field had been dominated by convolutional neural networks (CNNs). Then in 2021 the Swin Transformer beat CNNs at classification, detection and segmentation, and I wanted to answer a simple question: **does it work for low-level tasks like image restoration too?**
+Since DnCNN in 2017, the field had been dominated by convolutional neural networks (CNNs). Then in 2021 the Swin Transformer beat CNNs at classification, detection and segmentation, and I wanted to answer a simple question: **does it work for low-level tasks like image restoration too?** [Paper §I](https://arxiv.org/html/2202.14009#S1)
 
 ## Why the Swin Transformer
 
@@ -38,7 +39,7 @@ The Swin Transformer keeps attention inside **fixed-size windows** (W-MSA), so t
 
 *Swin Transformer layers come in pairs: regular windows first (W-MSA), then shifted windows (SW-MSA).*
 
-Unlike a convolution's fixed receptive field, window attention decides from the content which pixels to look at. That is exactly what denoising needs: average widely over flat areas, and be careful around edges and textures.
+Unlike a convolution's fixed receptive field, window attention decides from the content which pixels to look at. That is exactly what denoising needs: average widely over flat areas, and be careful around edges and textures. [Paper §II-C](https://arxiv.org/html/2202.14009#S2.SS3) · [Paper §III-B](https://arxiv.org/html/2202.14009#S3.SS2)
 
 ## The SUNet architecture
 
@@ -52,7 +53,7 @@ SUNet replaces the convolution blocks of a UNet with Swin Transformer blocks. Th
 2. **UNet feature extraction**: the encoder extracts features with Swin Transformer blocks and down-samples with patch merging (concatenating each 2×2 group of neighbouring patches, then a linear layer sets the channel count); the decoder up-samples with the dual up-sample and receives the encoder's features of the same level through skip connections.
 3. **Reconstruction**: a final 3×3 convolution turns the features back into an RGB image.
 
-The training configuration (`training.yaml`): 256×256 inputs, patch size 4, window size 8, embedding dimension 96, and in each Swin Transformer block 8 Swin Transformer layers with 8 attention heads.
+The training configuration (`training.yaml`): 256×256 inputs, patch size 4, window size 8, embedding dimension 96, and in each Swin Transformer block 8 Swin Transformer layers with 8 attention heads. [Paper §III-A](https://arxiv.org/html/2202.14009#S3.SS1) · [SUNet code](https://github.com/FanChiMao/SUNet/blob/main/model/SUNet_detail.py#L566)
 
 ### Dual up-sample: why not a transposed convolution
 
@@ -67,7 +68,7 @@ So I designed the **dual up-sample**: two up-sampling paths at once, then a fusi
 - **Bilinear interpolation**: no checkerboard, but a smoother result.
 - **PixelShuffle** (sub-pixel convolution): rearranges channels into spatial resolution; learnable, and it keeps detail.
 
-The two outputs are concatenated and fused by a 1×1 convolution. Here is the ×2 case (simplified from the repository, without the conversion between tokens and images):
+The two outputs are concatenated and fused by a 1×1 convolution. Here is the ×2 case (simplified from the repository, without the conversion between tokens and images): [Paper §III-C](https://arxiv.org/html/2202.14009#S3.SS3) · [UpSample code](https://github.com/FanChiMao/SUNet/blob/main/model/SUNet_detail.py#L335)
 
 ```python
 class UpSample(nn.Module):
@@ -100,11 +101,11 @@ class UpSample(nn.Module):
 - **Noise**: every patch gets Gaussian noise with σ drawn at random between 5 and 50, so **one model handles every noise level** instead of one model per σ.
 - **Loss**: L1 (per-pixel absolute error).
 - **Optimisation**: Adam, with the learning rate warmed up and then decayed from 2×10⁻⁴ to 10⁻⁶ along a cosine.
-- **Hardware**: the paper's experiments ran on a single GTX 1080 Ti with PyTorch 1.8.0, trained from scratch without any pre-trained weights.
+- **Hardware**: the paper's experiments ran on a single GTX 1080 Ti with PyTorch 1.8.0, trained from scratch without any pre-trained weights. [Paper §IV-B](https://arxiv.org/html/2202.14009#S4.SS2) · [training.yaml](https://github.com/FanChiMao/SUNet/blob/main/training.yaml)
 
 ## Results
 
-The test sets are CBSD68 (68 colour images) and Kodak24 (24 images), at σ = 10, 30 and 50. The tables give PSNR (dB) / SSIM, from Table I of the paper:
+The test sets are CBSD68 (68 colour images) and Kodak24 (24 images), at σ = 10, 30 and 50. The tables give PSNR (dB) / SSIM, from Table I of the paper: [Paper Table I](https://arxiv.org/html/2202.14009#S3.T1)
 
 **CBSD68**
 
@@ -149,6 +150,6 @@ To be honest, SUNet does not win on PSNR across the board: the strongest models,
 
 The question I get most about SUNet is: "why only 256×256?"
 
-It comes from how the Swin Transformer is implemented: the **attention masks** for shifted windows are computed in advance for the training resolution when the model is built. At another size they no longer fit. That is why the repository also has `demo_any_resolution.py`, which processes images of any size in overlapping sliding windows, without seams between them.
+It comes from how the Swin Transformer is implemented: the **attention masks** for shifted windows are computed in advance for the training resolution when the model is built. At another size they no longer fit. That is why the repository also has `demo_any_resolution.py`, which processes images of any size in overlapping sliding windows, without seams between them. [demo_any_resolution.py](https://github.com/FanChiMao/SUNet/blob/main/demo_any_resolution.py)
 
 The other limit is size: 99M parameters is the largest in the comparison. Self-attention weights are not shared across space the way convolution kernels are, so every layer needs its own projections.

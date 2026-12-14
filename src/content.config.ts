@@ -3,6 +3,10 @@ import { glob } from 'astro/loaders';
 import { z } from 'astro/zod';
 import { ALBUM_CATEGORIES, JOURNEY_CATEGORIES } from './lib/admin-post';
 
+/** Topics on /articles/, in filter order. */
+export const articleTopics = ['denoising', 'restoration', 'low-light', 'tracking'] as const;
+export type ArticleTopic = (typeof articleTopics)[number];
+
 /** A string translated into every supported locale. */
 const t = z.object({ en: z.string(), 'zh-tw': z.string(), 'zh-cn': z.string(), ja: z.string() });
 const tList = z.object({ en: z.array(z.string()), 'zh-tw': z.array(z.string()), 'zh-cn': z.array(z.string()), ja: z.array(z.string()) });
@@ -264,12 +268,22 @@ const articles = defineCollection({
       description: z.string(),
       date: z.iso.date(),
       updated: z.iso.date().optional(),
+      /** The AI model that helped write it, listed after the author (see coAuthors in i18n/articles.ts). */
+      coAuthor: z.enum(['claude', 'gpt']).default('claude'),
+      /** One topic per article, for the list page's filter (labels in i18n/articles.ts). */
+      topic: z.enum(articleTopics),
       tags: z.array(z.string()).default([]),
       /** Card and share image (also the og:image). */
       cover: image(),
       coverAlt: z.string(),
-      /** Where readers can try it: an AI Lab address such as "denoise/sunet-awgn". */
-      lab: z.string().optional(),
+      /**
+       * Where readers can try it: AI Lab addresses such as "denoise/sunet-awgn". Several (one model
+       * with weights for different tasks) give one button per task.
+       */
+      lab: z
+        .union([z.string(), z.array(z.string()).min(1)])
+        .optional()
+        .transform((v) => (v === undefined ? [] : Array.isArray(v) ? v : [v])),
       /** The paper and code the article is about. */
       links: z
         .object({
@@ -279,6 +293,10 @@ const articles = defineCollection({
           /** A talk or explainer video. */
           video: z.url().optional(),
           slides: z.url().optional(),
+          /** A written report, such as a competition write-up. */
+          report: z.url().optional(),
+          /** A patent based on the work. */
+          patent: z.url().optional(),
           /** Another place to try it, e.g. a Hugging Face Space. */
           demo: z.url().optional(),
         })

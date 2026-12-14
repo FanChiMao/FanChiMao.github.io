@@ -2,6 +2,7 @@
 title: 'SUNet 论文解读：把 Swin Transformer 放进 UNet 做图像去噪'
 description: 'SUNet 是我在 ISCAS 2022 发表的图像去噪模型。这篇用通俗的方式介绍它的动机、Swin Transformer 与 UNet 的结合方式、为了避免棋盘格伪影设计的 Dual up-sample，以及训练方法和实验结果。'
 date: '2026-12-14'
+topic: 'denoising'
 tags: ['图像去噪', 'Swin Transformer', 'UNet', '论文解读']
 cover: ./images/cover.png
 coverAlt: 'SUNet 的整体架构图：噪声图像经过 3×3 卷积、多个 Swin Transformer Block、Patch Merging 与 Dual up-sample，输出干净图像'
@@ -20,13 +21,13 @@ SUNet 是我在中兴大学读硕士时，和 Tsung-Jung Liu、Kuan-Hsien Liu �
 
 数字图像的噪声来自感光元件、模拟信号放大和压缩等环节。研究上最常用的设定是**加性白高斯噪声**（AWGN）：
 
-```
-Y = X + N，N ~ 高斯分布(0, σ²)
-```
+$$
+Y = X + N, \qquad N \sim \mathcal{N}(0,\, \sigma^2)
+$$
 
-`X` 是干净图像，`Y` 是我们拿到的噪声图像，`σ` 越大噪声越强。去噪模型要做的，就是从 `Y` 估计出 `X`。这是一个 ill-posed 问题：同一张噪声图像可能对应无数张干净图像，模型必须从大量数据中学到“自然图像应该长什么样子”。
+$X$ 是干净图像，$Y$ 是我们拿到的噪声图像，$\sigma$ 越大噪声越强。去噪模型要做的，就是从 $Y$ 估计出 $X$。这是一个 ill-posed 问题：同一张噪声图像可能对应无数张干净图像，模型必须从大量数据中学到“自然图像应该长什么样子”。
 
-2017 年的 DnCNN 之后，这个领域几乎都是卷积神经网络（CNN）的天下。但 2021 年 Swin Transformer 在分类、检测、分割等高层视觉任务上超越了 CNN，于是我想问一个很直接的问题：**它在图像修复这种低层任务上也行得通吗？**
+2017 年的 DnCNN 之后，这个领域几乎都是卷积神经网络（CNN）的天下。但 2021 年 Swin Transformer 在分类、检测、分割等高层视觉任务上超越了 CNN，于是我想问一个很直接的问题：**它在图像修复这种低层任务上也行得通吗？** [论文 §I](https://arxiv.org/html/2202.14009#S1)
 
 ## 为什么选 Swin Transformer
 
@@ -38,7 +39,7 @@ Swin Transformer 的做法是把注意力限制在**固定大小的窗口**里�
 
 *Swin Transformer Layer。两层一组：第一层用普通窗口（W-MSA），第二层用错开的窗口（SW-MSA）。*
 
-比起卷积固定大小的感受野，窗口注意力可以根据内容决定要参考哪些像素，这正是去噪需要的：在平坦区域大范围平均，在边缘和纹理处则要很小心。
+比起卷积固定大小的感受野，窗口注意力可以根据内容决定要参考哪些像素，这正是去噪需要的：在平坦区域大范围平均，在边缘和纹理处则要很小心。 [论文 §II-C](https://arxiv.org/html/2202.14009#S2.SS3) · [论文 §III-B](https://arxiv.org/html/2202.14009#S3.SS2)
 
 ## SUNet 的架构
 
@@ -52,7 +53,7 @@ SUNet 把 UNet 里的卷积模块，换成 Swin Transformer Block。整个网络
 2. **UNet 特征提取**：编码器用 Swin Transformer Block 提取特征，用 Patch Merging 下采样（把 2×2 相邻的 patch 拼接起来，再用线性层调整通道数）；解码器用 Dual up-sample 上采样，并通过 skip connection 接回编码器同一层的特征。
 3. **重建**：最后一层 3×3 卷积，把特征转回 RGB 图像。
 
-训练时用的设定（`training.yaml`）：输入 256×256、patch 大小 4、窗口大小 8、embedding 维度 96，每个 Swin Transformer Block 有 8 层 Swin Transformer Layer、8 个注意力头。
+训练时用的设定（`training.yaml`）：输入 256×256、patch 大小 4、窗口大小 8、embedding 维度 96，每个 Swin Transformer Block 有 8 层 Swin Transformer Layer、8 个注意力头。 [论文 §III-A](https://arxiv.org/html/2202.14009#S3.SS1) · [SUNet 实现](https://github.com/FanChiMao/SUNet/blob/main/model/SUNet_detail.py#L566)
 
 ### Dual up-sample：为什么不用转置卷积
 
@@ -67,7 +68,7 @@ SUNet 把 UNet 里的卷积模块，换成 Swin Transformer Block。整个网络
 - **双线性插值**：不会有棋盘格，但结果偏平滑。
 - **PixelShuffle**（亚像素卷积）：把通道重新排列成空间分辨率，可学习、保留细节。
 
-两条路径的输出拼接后，用 1×1 卷积融合。以下是倍率为 2 时的代码（从源码简化，去掉了 token 和图像格式之间的转换）：
+两条路径的输出拼接后，用 1×1 卷积融合。以下是倍率为 2 时的代码（从源码简化，去掉了 token 和图像格式之间的转换）： [论文 §III-C](https://arxiv.org/html/2202.14009#S3.SS3) · [UpSample 实现](https://github.com/FanChiMao/SUNet/blob/main/model/SUNet_detail.py#L335)
 
 ```python
 class UpSample(nn.Module):
@@ -100,11 +101,11 @@ class UpSample(nn.Module):
 - **噪声**：每个 patch 加上 σ 随机介于 5 到 50 的高斯噪声，所以**一个模型处理所有噪声强度**，不用为每个 σ 各训练一个。
 - **损失函数**：L1 loss（逐像素的绝对误差）。
 - **优化**：Adam，学习率从 2×10⁻⁴ 经 warmup 后以 cosine 衰减到 10⁻⁶。
-- **硬件**：论文实验用单张 GTX 1080 Ti，PyTorch 1.8.0，从头训练、不用任何预训练权重。
+- **硬件**：论文实验用单张 GTX 1080 Ti，PyTorch 1.8.0，从头训练、不用任何预训练权重。 [论文 §IV-B](https://arxiv.org/html/2202.14009#S4.SS2) · [training.yaml](https://github.com/FanChiMao/SUNet/blob/main/training.yaml)
 
 ## 实验结果
 
-测试集是 CBSD68（68 张彩色图像）和 Kodak24（24 张），噪声强度 σ = 10、30、50。下表是 PSNR（dB）/ SSIM，数字取自论文的 Table I：
+测试集是 CBSD68（68 张彩色图像）和 Kodak24（24 张），噪声强度 σ = 10、30、50。下表是 PSNR（dB）/ SSIM，数字取自论文的 Table I： [论文 Table I](https://arxiv.org/html/2202.14009#S3.T1)
 
 **CBSD68**
 
@@ -149,6 +150,6 @@ class UpSample(nn.Module):
 
 SUNet 最常被问到的问题是：“为什么只能输入 256×256？”
 
-原因在 Swin Transformer 的实现：错开窗口时需要的**注意力掩码**（attention mask）是在建立模型时，按照训练分辨率预先算好的。换一个尺寸，掩码就对不上了。所以仓库里另外提供了 `demo_any_resolution.py`，用重叠的滑动窗口切块处理任意大小的图像，避免块与块之间出现接缝。
+原因在 Swin Transformer 的实现：错开窗口时需要的**注意力掩码**（attention mask）是在建立模型时，按照训练分辨率预先算好的。换一个尺寸，掩码就对不上了。所以仓库里另外提供了 `demo_any_resolution.py`，用重叠的滑动窗口切块处理任意大小的图像，避免块与块之间出现接缝。 [demo_any_resolution.py](https://github.com/FanChiMao/SUNet/blob/main/demo_any_resolution.py)
 
 另一个限制是参数量：99M 在比较表中是最大的。这是因为自注意力的权重不像卷积核那样在空间上共享，每一层都需要自己的投影矩阵。

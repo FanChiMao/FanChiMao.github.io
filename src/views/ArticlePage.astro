@@ -4,6 +4,8 @@
  * a table of contents, a "try it" card for the AI Lab, and TechArticle structured data.
  */
 import { getImage, Image } from 'astro:assets';
+// Styles for the math lib/article-markdown.mjs typesets at build time (fonts load only when used).
+import 'katex/dist/katex.min.css';
 import { render } from 'astro:content';
 import { Icon } from 'astro-icon/components';
 import Base from '@/layouts/Base.astro';
@@ -11,6 +13,7 @@ import Nav from '@/components/Nav.astro';
 import Footer from '@/components/Footer.astro';
 import profile from '@/assets/profile.jpg';
 import { articlesUi } from '@/i18n/articles';
+import { labUi, type ToolKey } from '@/i18n/lab';
 import { localeMeta, localePath, ui, type Locale } from '@/i18n/ui';
 import { minutes, type Article } from '@/lib/articles';
 import { abs, breadcrumbs, graph, pageUrl, personRef, taipeiDay, websiteRef } from '@/lib/seo';
@@ -36,8 +39,19 @@ const links = [
   data.links.arxiv && { href: data.links.arxiv, label: a.arxiv, icon: 'lucide:book-open' },
   data.links.code && { href: data.links.code, label: a.code, icon: 'mdi:github' },
   data.links.slides && { href: data.links.slides, label: a.slides, icon: 'lucide:presentation' },
+  data.links.report && { href: data.links.report, label: a.report, icon: 'lucide:clipboard-list' },
+  data.links.patent && { href: data.links.patent, label: a.patent, icon: 'lucide:stamp' },
   data.links.demo && { href: data.links.demo, label: a.demo, icon: 'lucide:sparkles' },
 ].filter(Boolean) as { href: string; label: string; icon: string }[];
+
+// Try buttons: one per AI Lab address; with several (one model, a weight per task), each names its task.
+const tries = data.lab.map((addr) => ({
+  href: `${localePath(lang, '/ailab/')}#${addr}`,
+  label: data.lab.length > 1 ? `${a.try}：${labUi[lang].tools[addr.split('/')[0] as ToolKey]?.name ?? addr}` : a.try,
+}));
+const ai = a.coAuthors[data.coAuthor];
+// The topic link already names it; skip a tag that only repeats it.
+const tags = data.tags.filter((tag) => tag !== a.topics[data.topic]);
 
 // The talk video is embedded rather than linked (youtu.be/<id> or youtube.com/watch?v=<id>).
 const videoId = data.links.video?.match(/(?:youtu\.be\/|[?&]v=|\/embed\/)([\w-]{11})/)?.[1];
@@ -87,11 +101,12 @@ const jsonLd = graph(
         <h1 class="art__title">{data.title}</h1>
         <p class="art__lead">{data.description}</p>
         <p class="art__meta">
-          <span><time datetime={data.date}>{day(data.date)}</time></span>
+          <a class="art__topic" href={`${localePath(lang, '/articles/')}#${data.topic}`}>{a.topics[data.topic]}</a>
+          <span>{a.written} <time datetime={data.date}>{day(data.date)}</time></span>
           {data.updated && <span>{a.updated} <time datetime={data.updated}>{day(data.updated)}</time></span>}
           <span>{a.minutes(mins)}</span>
         </p>
-        {data.tags.length > 0 && <ul class="art__tags">{data.tags.map((tag) => <li>{tag}</li>)}</ul>}
+        {tags.length > 0 && <ul class="art__tags">{tags.map((tag) => <li>{tag}</li>)}</ul>}
       </header>
 
       {
@@ -129,16 +144,16 @@ const jsonLd = graph(
       }
 
       {
-        (data.lab || links.length > 0) && (
+        (tries.length > 0 || links.length > 0) && (
           <ul class="art__actions">
-            {data.lab && (
+            {tries.map((t) => (
               <li>
-                <a class="btn btn--primary" href={`${localePath(lang, '/ailab/')}#${data.lab}`}>
+                <a class="btn btn--primary" href={t.href}>
                   <Icon name="lucide:flask-conical" />
-                  {a.try}
+                  {t.label}
                 </a>
               </li>
-            )}
+            ))}
             {links.map((l) => (
               <li>
                 <a class="btn btn--ghost" href={l.href} target="_blank" rel="noopener">
@@ -162,10 +177,12 @@ const jsonLd = graph(
             </div>
           </li>
           <li class="art__person">
-            <span class="art__avatar art__avatar--claude" aria-hidden="true"><Icon name="lucide:sparkle" /></span>
+            <span class:list={['art__avatar', 'art__avatar--ai', `art__avatar--${data.coAuthor}`]} aria-hidden="true">
+              <Icon name={data.coAuthor === 'gpt' ? 'lucide:terminal' : 'lucide:sparkle'} />
+            </span>
             <div>
-              <p class="art__author-name">{a.coAuthor}</p>
-              <p class="art__author-line">{a.coAuthorLine}</p>
+              <p class="art__author-name">{ai.name}</p>
+              <p class="art__author-line">{ai.line}</p>
             </div>
           </li>
         </ul>
@@ -254,6 +271,14 @@ const jsonLd = graph(
     margin-top: 1rem;
     color: var(--muted);
     font-size: 0.85rem;
+  }
+  .art__topic {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .art__topic:hover {
+    text-decoration: underline;
   }
   .art__tags {
     display: flex;
@@ -391,7 +416,7 @@ const jsonLd = graph(
   .prose :global(strong) {
     color: var(--text);
   }
-  .prose :global(a:not(.btn)) {
+  .prose :global(a:not(.btn, .cite__link)) {
     color: var(--accent);
     text-decoration: underline;
     text-decoration-thickness: 1px;
@@ -464,19 +489,50 @@ const jsonLd = graph(
     font-size: 0.85rem;
     text-align: center;
   }
-  /* Tables: a card with a tinted header; the row whose name is bold (this work) is highlighted. */
-  .prose :global(table) {
-    display: block;
-    width: max-content;
-    max-width: 100%;
-    margin: 0.6rem 0 1.75rem;
+  /*
+   * Tables (wrapped by lib/article-markdown.mjs): .tbl holds the title and a scroll box, the table runs
+   * the full width of the text; two narrow ones in a row share a .tbl-pair. A tinted header, and the
+   * row whose name is bold (this work) highlighted.
+   */
+  .prose :global(.tbl) {
+    min-width: 0;
+    margin: 1.4rem 0 1.75rem;
+  }
+  .prose :global(.tbl__title) {
+    margin: 0 0 0.55rem;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+  }
+  .prose :global(.tbl__scroll) {
     overflow-x: auto;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
+  }
+  .prose :global(table) {
+    width: 100%;
     border-collapse: separate;
     border-spacing: 0;
     font-size: 0.88rem;
     font-variant-numeric: tabular-nums;
+  }
+  .prose :global(.tbl-pair) {
+    display: grid;
+    gap: 0 1rem;
+    margin: 1.4rem 0 1.75rem;
+  }
+  .prose :global(.tbl-pair > .tbl) {
+    margin: 0;
+  }
+  @media (min-width: 640px) {
+    .prose :global(.tbl-pair) {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  @media (max-width: 639px) {
+    .prose :global(.tbl-pair > .tbl + .tbl) {
+      margin-top: 1.4rem;
+    }
   }
   .prose :global(:is(th, td)) {
     padding: 0.6rem 1rem;
@@ -513,12 +569,63 @@ const jsonLd = graph(
   .prose :global(td:first-child strong) {
     color: var(--text);
   }
-  /* A bold line right before a table is its title. */
-  .prose :global(p:has(> strong:only-child):has(+ table)) {
-    margin: 1.6rem 0 0;
+  /* Display math (KaTeX): centred, a little larger than the text, scrolls sideways if too wide. */
+  .prose :global(.math-display) {
+    margin: 1.4rem 0;
+    padding: 0.4rem 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    font-size: 1.08rem;
+  }
+  .prose :global(.math-display .katex-display) {
+    margin: 0;
+  }
+  .prose :global(.katex) {
     color: var(--text);
-    font-family: var(--font-display);
-    font-size: 0.95rem;
+  }
+  .prose :global(.math-nowrap) {
+    white-space: nowrap;
+  }
+  /*
+   * Sources: the links that end a paragraph (lib/article-markdown.mjs) as small chips, so the prose
+   * reads on and the reference is still a tap away.
+   */
+  .prose :global(.cite) {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-left: 0.4rem;
+    vertical-align: 0.1em;
+  }
+  .prose :global(a.cite__link) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.05rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.6;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+      color 0.15s,
+      border-color 0.15s,
+      background-color 0.15s;
+  }
+  /* External sources get an arrow. */
+  .prose :global(a.cite__link[href^='http'])::after {
+    content: '↗';
+    font-size: 0.85em;
+    opacity: 0.7;
+  }
+  .prose :global(a.cite__link:hover) {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+    color: var(--accent);
   }
   @media (max-width: 640px) {
     .prose :global(table) {
@@ -599,17 +706,30 @@ const jsonLd = graph(
     border-radius: 50%;
     object-fit: cover;
   }
-  /* Claude: a sparkle in Anthropic's clay colour. */
-  .art__avatar--claude {
+  .art__avatar--ai {
     display: grid;
     place-items: center;
-    background: #d97757;
     color: #fff;
   }
-  .art__avatar--claude :global(svg) {
+  .art__avatar--ai :global(svg) {
     width: 1.4rem;
     height: 1.4rem;
+  }
+  /* Claude: a sparkle in Anthropic's clay colour. */
+  .art__avatar--claude {
+    background: #d97757;
+  }
+  .art__avatar--claude :global(svg) {
     fill: currentColor;
+  }
+  /* GPT, written through Codex: a terminal prompt in OpenAI's black (ringed, to show on the dark theme). */
+  .art__avatar--gpt {
+    background: #0d0d0d;
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .art__avatar--gpt :global(svg) {
+    width: 1.25rem;
+    height: 1.25rem;
   }
   .art__author-name {
     color: var(--text);
