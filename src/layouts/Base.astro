@@ -18,9 +18,11 @@ interface Props {
   world?: 'pro' | 'personal';
   /** Keep the page reachable but out of search results (e.g. unfinished chapters). */
   noindex?: boolean;
+  /** An article (og:type "article", with its dates and tags) instead of a website page. */
+  article?: { published: string; modified?: string; tags?: string[] };
 }
 
-const { lang, path, title, fullTitle, description, ogImage, world = 'pro', noindex = false } = Astro.props;
+const { lang, path, title, fullTitle, description, ogImage, world = 'pro', noindex = false, article } = Astro.props;
 const t = ui[lang];
 const pageTitle = fullTitle ?? (title ? `${title} · ${t.meta.title}` : t.meta.title);
 const desc = description ?? t.meta.description;
@@ -45,7 +47,11 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
     {locales.map((l) => <link rel="alternate" hreflang={localeMeta[l].htmlLang} href={new URL(localePath(l, path), site).href} />)}
     <link rel="alternate" hreflang="x-default" href={new URL(path, site).href} />
 
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={article ? 'article' : 'website'} />
+    {article && <meta property="article:published_time" content={article.published} />}
+    {article?.modified && <meta property="article:modified_time" content={article.modified} />}
+    {article && <meta property="article:author" content={new URL(localePath(lang, '/'), site).href} />}
+    {article?.tags?.map((tag) => <meta property="article:tag" content={tag} />)}
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />

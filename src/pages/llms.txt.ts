@@ -7,6 +7,8 @@ import { getCollection } from 'astro:content';
 import { labUi, type ToolKey } from '@/i18n/lab';
 import { ui } from '@/i18n/ui';
 import { site } from '@/lib/site';
+import { articlesIn } from '@/lib/articles';
+import { articlesUi } from '@/i18n/articles';
 
 const strip = (html: string) =>
   html
@@ -22,6 +24,7 @@ export const GET: APIRoute = async ({ site: origin }) => {
   const comps = byOrder(await getCollection('competitions'));
   const patents = byOrder(await getCollection('patents'));
   const lab = labUi.en;
+  const articles = await articlesIn('en');
   const tools: ToolKey[] = ['brighten', 'dehaze', 'denoise', 'derain', 'deblur', 'retouch', 'track'];
 
   const lines = [
@@ -41,6 +44,11 @@ export const GET: APIRoute = async ({ site: origin }) => {
     `- [Home (English)](${abs('/')}): about, experience, publications, patents, competitions, education, contact`,
     `- [Home (繁體中文)](${abs('/zh-tw/')}), [简体中文](${abs('/zh-cn/')}), [日本語](${abs('/ja/')})`,
     `- [AI Lab](${abs('/ailab/')}): ${lab.meta.description}`,
+    `- [Articles](${abs('/articles/')}): ${articlesUi.en.meta.description}`,
+    '',
+    '## Articles',
+    '',
+    ...articles.map((a) => `- [${a.data.title}](${abs(`/articles/${a.slug}/`)}): ${a.data.description} (also in 繁體中文 ${abs(`/zh-tw/articles/${a.slug}/`)}, 简体中文 ${abs(`/zh-cn/articles/${a.slug}/`)}, 日本語 ${abs(`/ja/articles/${a.slug}/`)})`),
     '',
     '## AI Lab tools',
     '',

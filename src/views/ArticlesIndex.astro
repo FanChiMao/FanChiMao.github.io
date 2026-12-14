@@ -1,0 +1,224 @@
+---
+/** /articles/: the technical articles, newest first. */
+import { Image } from 'astro:assets';
+import { Icon } from 'astro-icon/components';
+import Base from '@/layouts/Base.astro';
+import Nav from '@/components/Nav.astro';
+import Footer from '@/components/Footer.astro';
+import { articlesUi } from '@/i18n/articles';
+import { localeMeta, localePath, ui, type Locale } from '@/i18n/ui';
+import { articlesIn, minutes } from '@/lib/articles';
+import { breadcrumbs, graph, pageUrl, personRef, taipeiDay, websiteRef } from '@/lib/seo';
+
+interface Props {
+  lang: Locale;
+}
+const { lang } = Astro.props;
+const a = articlesUi[lang];
+const path = '/articles/';
+const list = await articlesIn(lang);
+const dateFmt = new Intl.DateTimeFormat(localeMeta[lang].htmlLang, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+const day = (iso: string) => dateFmt.format(new Date(`${iso}T00:00:00Z`));
+
+const jsonLd = graph(
+  {
+    '@type': 'CollectionPage',
+    '@id': `${pageUrl(lang, path)}#page`,
+    url: pageUrl(lang, path),
+    name: a.meta.title,
+    description: a.meta.description,
+    inLanguage: localeMeta[lang].htmlLang,
+    isPartOf: websiteRef,
+    author: personRef,
+    mainEntity: {
+      '@type': 'ItemList',
+      numberOfItems: list.length,
+      itemListElement: list.map((x, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        url: pageUrl(lang, `/articles/${x.slug}/`),
+        name: x.data.title,
+      })),
+    },
+  },
+  breadcrumbs(lang, [
+    [ui[lang].hero.name, '/'],
+    [a.title, path],
+  ]),
+);
+---
+
+<Base {lang} {path} fullTitle={a.meta.title} description={a.meta.description}>
+  <script slot="head" type="application/ld+json" is:inline set:html={jsonLd} />
+  <Nav {lang} {path} />
+  <main id="main" class="arts">
+    <header class="arts__head container">
+      <p class="arts__kicker">{a.kicker}</p>
+      <h1 class="arts__title">{a.title}</h1>
+      <p class="arts__lead">{a.lead}</p>
+    </header>
+    <div class="container">
+      {list.length === 0 && <p class="arts__empty">{a.empty}</p>}
+      <ul class="arts__list">
+        {
+          list.map((x) => (
+            <li>
+              <a class="arts__card" href={localePath(lang, `/articles/${x.slug}/`)}>
+                <div class="arts__cover">
+                  <Image src={x.data.cover} alt={x.data.coverAlt} widths={[480, 800]} sizes="(min-width: 760px) 360px, 100vw" />
+                </div>
+                <div class="arts__body">
+                  <p class="arts__meta">
+                    <time datetime={x.data.date}>{day(x.data.date)}</time>
+                    <span>{a.minutes(minutes(x.body ?? '', lang))}</span>
+                  </p>
+                  <h2 class="arts__name">{x.data.title}</h2>
+                  <p class="arts__desc">{x.data.description}</p>
+                  {x.data.tags.length > 0 && <ul class="arts__tags">{x.data.tags.slice(0, 4).map((tag) => <li>{tag}</li>)}</ul>}
+                  <span class="arts__more">
+                    {a.read}
+                    <Icon name="lucide:arrow-right" />
+                  </span>
+                </div>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </main>
+  <Footer {lang} {path} />
+</Base>
+
+<style>
+  .arts {
+    padding-top: calc(var(--nav-h) + clamp(2rem, 6vw, 4rem));
+    padding-bottom: clamp(3rem, 8vw, 6rem);
+  }
+  .arts__head {
+    margin-bottom: clamp(1.75rem, 4vw, 2.5rem);
+  }
+  .arts__kicker {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--accent);
+  }
+  .arts__title {
+    margin: 0.25rem 0 0.5rem;
+    font-family: var(--font-display);
+    font-size: clamp(2.2rem, 6vw, 3.4rem);
+    font-weight: 600;
+    line-height: 1.1;
+  }
+  .arts__lead {
+    max-width: 40rem;
+    color: var(--muted);
+    font-size: 1.05rem;
+  }
+  .arts__empty {
+    color: var(--muted);
+  }
+  .arts__list {
+    display: grid;
+    gap: 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .arts__card {
+    display: grid;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+    color: inherit;
+    text-decoration: none;
+    box-shadow: var(--shadow-sm);
+    transition:
+      border-color 0.25s,
+      box-shadow 0.35s var(--ease-out),
+      transform 0.35s var(--ease-out);
+  }
+  @media (min-width: 760px) {
+    .arts__card {
+      grid-template-columns: 360px 1fr;
+    }
+  }
+  .arts__card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+  }
+  /* The whole share card, never cropped (it carries the article's title). */
+  .arts__cover {
+    align-self: center;
+    aspect-ratio: 1200 / 630;
+    overflow: hidden;
+    background: #fff;
+  }
+  .arts__cover :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.6s var(--ease-out);
+  }
+  .arts__card:hover .arts__cover :global(img) {
+    transform: scale(1.03);
+  }
+  .arts__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: clamp(1.1rem, 3vw, 1.6rem);
+  }
+  .arts__meta {
+    display: flex;
+    gap: 1rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  .arts__name {
+    font-family: var(--font-display);
+    font-size: clamp(1.2rem, 2.5vw, 1.45rem);
+    line-height: 1.3;
+    text-wrap: balance;
+  }
+  .arts__desc {
+    color: var(--text-2);
+    font-size: 0.95rem;
+    line-height: 1.65;
+  }
+  .arts__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0.25rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .arts__tags li {
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.72rem;
+  }
+  .arts__more {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: auto;
+    padding-top: 0.5rem;
+    color: var(--accent);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .arts__more :global(svg) {
+    width: 16px;
+    height: 16px;
+    transition: transform 0.25s var(--ease-out);
+  }
+  .arts__card:hover .arts__more :global(svg) {
+    transform: translateX(3px);
+  }
+</style>

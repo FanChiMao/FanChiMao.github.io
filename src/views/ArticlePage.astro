@@ -1,0 +1,627 @@
+---
+/**
+ * /articles/<slug>/: one technical article (Markdown, src/content/articles/<slug>/<lang>.md), with
+ * a table of contents, a "try it" card for the AI Lab, and TechArticle structured data.
+ */
+import { getImage, Image } from 'astro:assets';
+import { render } from 'astro:content';
+import { Icon } from 'astro-icon/components';
+import Base from '@/layouts/Base.astro';
+import Nav from '@/components/Nav.astro';
+import Footer from '@/components/Footer.astro';
+import profile from '@/assets/profile.jpg';
+import { articlesUi } from '@/i18n/articles';
+import { localeMeta, localePath, ui, type Locale } from '@/i18n/ui';
+import { minutes, type Article } from '@/lib/articles';
+import { abs, breadcrumbs, graph, pageUrl, personRef, taipeiDay, websiteRef } from '@/lib/seo';
+
+interface Props {
+  lang: Locale;
+  article: Article & { slug: string };
+}
+const { lang, article } = Astro.props;
+const a = articlesUi[lang];
+const { data } = article;
+const path = `/articles/${article.slug}/`;
+const { Content, headings } = await render(article);
+// The section rail on the right: one tick per h2 / h3.
+const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const mins = minutes(article.body ?? '', lang);
+const dateFmt = new Intl.DateTimeFormat(localeMeta[lang].htmlLang, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+const day = (iso: string) => dateFmt.format(new Date(`${iso}T00:00:00Z`));
+// Share card: the cover at 1200 x 630.
+const og = await getImage({ src: data.cover, width: 1200, height: 630, fit: 'cover', format: 'png' });
+const links = [
+  data.links.paper && { href: data.links.paper, label: a.paper, icon: 'lucide:file-text' },
+  data.links.arxiv && { href: data.links.arxiv, label: a.arxiv, icon: 'lucide:book-open' },
+  data.links.code && { href: data.links.code, label: a.code, icon: 'mdi:github' },
+  data.links.slides && { href: data.links.slides, label: a.slides, icon: 'lucide:presentation' },
+  data.links.demo && { href: data.links.demo, label: a.demo, icon: 'lucide:sparkles' },
+].filter(Boolean) as { href: string; label: string; icon: string }[];
+
+// The talk video is embedded rather than linked (youtu.be/<id> or youtube.com/watch?v=<id>).
+const videoId = data.links.video?.match(/(?:youtu\.be\/|[?&]v=|\/embed\/)([\w-]{11})/)?.[1];
+if (videoId) toc.push({ depth: 2, slug: 'video', text: a.video });
+
+const jsonLd = graph(
+  {
+    '@type': 'TechArticle',
+    '@id': `${pageUrl(lang, path)}#article`,
+    headline: data.title,
+    description: data.description,
+    image: abs(og.src),
+    datePublished: taipeiDay(data.date),
+    dateModified: taipeiDay(data.updated ?? data.date),
+    inLanguage: localeMeta[lang].htmlLang,
+    keywords: data.tags.join(', '),
+    author: personRef,
+    publisher: personRef,
+    mainEntityOfPage: pageUrl(lang, path),
+    isPartOf: websiteRef,
+    ...(data.links.paper || data.links.arxiv ? { isBasedOn: data.links.paper ?? data.links.arxiv } : {}),
+    ...(data.links.code ? { codeRepository: data.links.code } : {}),
+  },
+  breadcrumbs(lang, [
+    [ui[lang].hero.name, '/'],
+    [a.title, '/articles/'],
+    [data.title, path],
+  ]),
+);
+---
+
+<Base
+  {lang}
+  {path}
+  fullTitle={`${data.title} · ${ui[lang].hero.name}`}
+  description={data.description}
+  ogImage={og.src}
+  ogAlt={data.coverAlt}
+  article={{ published: taipeiDay(data.date), modified: data.updated && taipeiDay(data.updated), tags: data.tags }}
+>
+  <script slot="head" type="application/ld+json" is:inline set:html={jsonLd} />
+  <Nav {lang} {path} />
+  <main id="main" class="art">
+    <article class="art__wrap container">
+      <header class="art__head">
+        <a class="art__crumb" href={localePath(lang, '/articles/')}><Icon name="lucide:arrow-left" />{a.title}</a>
+        <h1 class="art__title">{data.title}</h1>
+        <p class="art__lead">{data.description}</p>
+        <p class="art__meta">
+          <span><time datetime={data.date}>{day(data.date)}</time></span>
+          {data.updated && <span>{a.updated} <time datetime={data.updated}>{day(data.updated)}</time></span>}
+          <span>{a.minutes(mins)}</span>
+        </p>
+        {data.tags.length > 0 && <ul class="art__tags">{data.tags.map((tag) => <li>{tag}</li>)}</ul>}
+      </header>
+
+      {
+        toc.length > 2 && (
+          <nav class="art__rail" aria-label={a.toc} data-rail>
+            {toc.map((h) => (
+              <a class:list={['art__rail-item', `art__rail-item--h${h.depth}`]} href={`#${h.slug}`} data-rail-item={h.slug}>
+                <span class="art__rail-label">{h.text}</span>
+                <span class="art__rail-tick" aria-hidden="true" />
+              </a>
+            ))}
+          </nav>
+        )
+      }
+      <div class="prose">
+        <Content />
+      </div>
+
+      {
+        videoId && (
+          <section class="art__video" aria-label={a.video}>
+            <h2 class="art__video-title" id="video">{a.video}</h2>
+            <div class="art__video-frame">
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${videoId}?rel=0`}
+                title={`${data.title} · ${a.video}`}
+                loading="lazy"
+                allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allowfullscreen
+              />
+            </div>
+          </section>
+        )
+      }
+
+      {
+        (data.lab || links.length > 0) && (
+          <ul class="art__actions">
+            {data.lab && (
+              <li>
+                <a class="btn btn--primary" href={`${localePath(lang, '/ailab/')}#${data.lab}`}>
+                  <Icon name="lucide:flask-conical" />
+                  {a.try}
+                </a>
+              </li>
+            )}
+            {links.map((l) => (
+              <li>
+                <a class="btn btn--ghost" href={l.href} target="_blank" rel="noopener">
+                  <Icon name={l.icon} />
+                  {l.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+
+      <footer class="art__author">
+        <p class="art__author-label">{a.author}</p>
+        <ul class="art__people">
+          <li class="art__person">
+            <Image class="art__avatar" src={profile} alt="" width={96} height={96} />
+            <div>
+              <p class="art__author-name"><a href={localePath(lang, '/')}>{ui[lang].hero.name}</a></p>
+              <p class="art__author-line">{a.authorLine}</p>
+            </div>
+          </li>
+          <li class="art__person">
+            <span class="art__avatar art__avatar--claude" aria-hidden="true"><Icon name="lucide:sparkle" /></span>
+            <div>
+              <p class="art__author-name">{a.coAuthor}</p>
+              <p class="art__author-line">{a.coAuthorLine}</p>
+            </div>
+          </li>
+        </ul>
+      </footer>
+    </article>
+  </main>
+  <Footer {lang} {path} />
+</Base>
+
+<script>
+  // The section rail: light up the section being read, scroll smoothly on click.
+  function initRail() {
+    const rail = document.querySelector<HTMLElement>('[data-rail]');
+    if (!rail) return;
+    const items = [...rail.querySelectorAll<HTMLAnchorElement>('[data-rail-item]')].map((a) => ({ a, h: document.getElementById(a.dataset.railItem!) })).filter((x) => x.h);
+    const OFFSET = 120;
+    let ticking = false;
+    const update = () => {
+      ticking = false;
+      const atBottom = innerHeight + scrollY >= document.documentElement.scrollHeight - 30;
+      let current = 0;
+      if (atBottom) current = items.length - 1;
+      else items.forEach((x, i) => x.h!.getBoundingClientRect().top <= OFFSET && (current = i));
+      items.forEach((x, i) => x.a.classList.toggle('is-active', i === current));
+    };
+    addEventListener('scroll', () => ticking || ((ticking = true), requestAnimationFrame(update)), { passive: true });
+    rail.addEventListener('click', (e) => {
+      const a = (e.target as Element).closest<HTMLAnchorElement>('[data-rail-item]');
+      const h = a && document.getElementById(a.dataset.railItem!);
+      if (!h) return;
+      e.preventDefault();
+      h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      history.replaceState(null, '', `#${h.id}`);
+    });
+    update();
+  }
+  initRail();
+</script>
+
+<style>
+  .art {
+    padding-top: calc(var(--nav-h) + clamp(2rem, 6vw, 4rem));
+    padding-bottom: clamp(3rem, 8vw, 6rem);
+  }
+  .art__wrap {
+    max-width: 1080px;
+  }
+  .art__head {
+    max-width: 46rem;
+    margin: 0 auto clamp(2rem, 5vw, 3rem);
+  }
+  .art__crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    text-decoration: none;
+  }
+  .art__crumb :global(svg) {
+    width: 14px;
+    height: 14px;
+    transition: transform 0.25s var(--ease-out);
+  }
+  .art__crumb:hover :global(svg) {
+    transform: translateX(-3px);
+  }
+  .art__title {
+    margin: 0.6rem 0 0.75rem;
+    font-family: var(--font-display);
+    font-size: clamp(1.9rem, 5vw, 2.8rem);
+    font-weight: 600;
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+  .art__lead {
+    color: var(--text-2);
+    font-size: 1.1rem;
+    line-height: 1.7;
+  }
+  .art__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1.1rem;
+    margin-top: 1rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .art__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0.9rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .art__tags li {
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.75rem;
+  }
+
+  /* Section rail on the right (wide screens): a tick per section, its title on hover, the current one lit. */
+  .art__rail {
+    position: fixed;
+    top: 50%;
+    right: 14px;
+    z-index: 20;
+    display: none;
+    flex-direction: column;
+    align-items: flex-end;
+    max-height: 80vh;
+    padding: 8px 6px;
+    overflow-y: auto;
+    border-radius: var(--radius);
+    transform: translateY(-50%);
+    transition:
+      background-color 0.15s,
+      box-shadow 0.15s;
+  }
+  @media (min-width: 1100px) {
+    .art__rail {
+      display: flex;
+    }
+  }
+  .art__rail:hover {
+    background: var(--bg-elev);
+    box-shadow: var(--shadow-md);
+  }
+  .art__rail-item {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 4px 0;
+    text-decoration: none;
+  }
+  .art__rail-tick {
+    display: block;
+    width: 18px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--border-strong);
+    transition:
+      width 0.15s,
+      background-color 0.15s;
+  }
+  .art__rail-item--h3 .art__rail-tick {
+    width: 10px;
+  }
+  .art__rail-label {
+    display: none;
+    max-width: 280px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .art__rail-item--h3 .art__rail-label {
+    font-size: 0.75rem;
+  }
+  .art__rail:hover .art__rail-label,
+  .art__rail:focus-within .art__rail-label {
+    display: inline-block;
+  }
+  .art__rail-item:hover .art__rail-tick {
+    background: var(--muted);
+  }
+  .art__rail-item:hover .art__rail-label {
+    color: var(--text);
+  }
+  .art__rail-item.is-active .art__rail-tick {
+    width: 24px;
+    height: 3px;
+    background: var(--accent);
+  }
+  .art__rail-item.is-active .art__rail-label {
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  /* The article body (rendered Markdown). */
+  .prose {
+    max-width: 46rem;
+    margin: 0 auto;
+    min-width: 0;
+    color: var(--text-2);
+    font-size: 1.02rem;
+    line-height: 1.85;
+  }
+  .prose :global(:is(h2, h3)) {
+    color: var(--text);
+    font-family: var(--font-display);
+    line-height: 1.3;
+    scroll-margin-top: calc(var(--nav-h) + 1rem);
+  }
+  .prose :global(h2) {
+    margin: 2.6rem 0 0.9rem;
+    padding-top: 1.4rem;
+    border-top: 1px solid var(--border);
+    font-size: 1.5rem;
+  }
+  .prose :global(h3) {
+    margin: 1.8rem 0 0.6rem;
+    font-size: 1.15rem;
+  }
+  .prose :global(p),
+  .prose :global(ul),
+  .prose :global(ol) {
+    margin: 0 0 1.1rem;
+  }
+  .prose :global(:is(ul, ol)) {
+    padding-left: 1.3rem;
+  }
+  .prose :global(li) {
+    margin: 0.3rem 0;
+  }
+  .prose :global(strong) {
+    color: var(--text);
+  }
+  .prose :global(a:not(.btn)) {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .prose :global(blockquote) {
+    margin: 1.4rem 0;
+    padding: 0.8rem 1.1rem;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .prose :global(blockquote p:last-child) {
+    margin-bottom: 0;
+  }
+  .prose :global(:not(pre) > code) {
+    padding: 0.1rem 0.35rem;
+    border-radius: 5px;
+    background: var(--surface-2);
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+  }
+  .prose :global(pre) {
+    margin: 1.3rem 0;
+    padding: 1rem 1.1rem;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.85rem;
+    line-height: 1.6;
+  }
+  .prose :global(pre code) {
+    font-family: var(--font-mono);
+  }
+  @media (max-width: 640px) {
+    .prose :global(pre) {
+      padding: 0.85rem 0.9rem;
+      font-size: 0.75rem;
+    }
+  }
+  /* Code colours follow the site's theme (both Shiki themes are in the markup). */
+  .prose :global(.astro-code),
+  .prose :global(.astro-code span) {
+    color: var(--shiki-light);
+    background-color: var(--shiki-light-bg);
+  }
+  :global(:root[data-theme='dark']) .prose :global(.astro-code),
+  :global(:root[data-theme='dark']) .prose :global(.astro-code span) {
+    color: var(--shiki-dark);
+    background-color: var(--shiki-dark-bg);
+  }
+  /* Figures: a picture alone in its paragraph, its caption the italic line after it. */
+  .prose :global(p:has(> img:only-child)) {
+    margin: 1.6rem 0 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: #fff;
+  }
+  .prose :global(img) {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+  }
+  .prose :global(p:has(> img:only-child) + p:has(> em:only-child)) {
+    margin-bottom: 1.6rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    text-align: center;
+  }
+  /* Tables: a card with a tinted header; the row whose name is bold (this work) is highlighted. */
+  .prose :global(table) {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    margin: 0.6rem 0 1.75rem;
+    overflow-x: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.88rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .prose :global(:is(th, td)) {
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    text-align: center;
+  }
+  .prose :global(:is(th, td):first-child) {
+    position: sticky;
+    left: 0;
+    background: var(--bg-elev);
+    text-align: left;
+  }
+  .prose :global(td) {
+    background: var(--bg-elev);
+  }
+  .prose :global(th) {
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .prose :global(tr:last-child td) {
+    border-bottom: 0;
+  }
+  .prose :global(tr:has(> td:first-child > strong) td) {
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev));
+    color: var(--text);
+  }
+  .prose :global(td strong) {
+    color: var(--accent);
+  }
+  .prose :global(td:first-child strong) {
+    color: var(--text);
+  }
+  /* A bold line right before a table is its title. */
+  .prose :global(p:has(> strong:only-child):has(+ table)) {
+    margin: 1.6rem 0 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+  }
+  @media (max-width: 640px) {
+    .prose :global(table) {
+      font-size: 0.78rem;
+    }
+    .prose :global(:is(th, td)) {
+      padding: 0.5rem 0.65rem;
+    }
+  }
+
+  .art__video {
+    max-width: 46rem;
+    margin: 2.75rem auto 0;
+  }
+  .art__video-title {
+    margin: 0 0 0.9rem;
+    padding-top: 1.4rem;
+    border-top: 1px solid var(--border);
+    font-size: 1.5rem;
+    scroll-margin-top: calc(var(--nav-h) + 1rem);
+  }
+  .art__video-frame {
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: #000;
+  }
+  .art__video-frame iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  .art__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    max-width: 46rem;
+    margin: 2.75rem auto 0;
+    padding: 0;
+    list-style: none;
+  }
+  .art__actions .btn {
+    color: var(--btn-fg);
+    text-decoration: none;
+  }
+  .art__author {
+    max-width: 46rem;
+    margin: 2.25rem auto 0;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border);
+  }
+  .art__author p {
+    margin: 0;
+  }
+  .art__author-label {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+  .art__people {
+    display: grid;
+    gap: 0.9rem;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .art__person {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+  .art__avatar {
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  /* Claude: a sparkle in Anthropic's clay colour. */
+  .art__avatar--claude {
+    display: grid;
+    place-items: center;
+    background: #d97757;
+    color: #fff;
+  }
+  .art__avatar--claude :global(svg) {
+    width: 1.4rem;
+    height: 1.4rem;
+    fill: currentColor;
+  }
+  .art__author-name {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .art__author-name a {
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .art__author-line {
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+</style>

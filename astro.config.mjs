@@ -19,6 +19,8 @@ export default defineConfig({
   trailingSlash: 'ignore',
   compressHTML: true,
   build: { format: 'directory' },
+  // Articles' code blocks carry both themes; the page shows the one matching the site's theme.
+  markdown: { shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false } },
   // The AI Lab worker loads ONNX Runtime with import(): keep workers as ES modules in the build too.
   vite: { worker: { format: 'es' } },
   integrations: [

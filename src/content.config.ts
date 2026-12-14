@@ -251,4 +251,40 @@ const aerials = defineCollection({
     .refine((d) => d.poster || d.video.type === 'youtube', { message: 'a clip needs a `poster`', path: ['poster'] }),
 });
 
-export const collections = { experience, competitions, publications, patents, education, albums, ajie, journey, aerials };
+/**
+ * Technical articles: src/content/articles/<slug>/<lang>.md, one file per language (all four are
+ * required, see lib/articles.ts). Figures sit next to them (./images/...) and are optimised at build.
+ */
+const articles = defineCollection({
+  loader: glob({ pattern: '*/*.md', base: './src/content/articles' }),
+  schema: ({ image }) =>
+    z.object({
+      title: z.string(),
+      /** One or two sentences: the meta description and the card text. */
+      description: z.string(),
+      date: z.iso.date(),
+      updated: z.iso.date().optional(),
+      tags: z.array(z.string()).default([]),
+      /** Card and share image (also the og:image). */
+      cover: image(),
+      coverAlt: z.string(),
+      /** Where readers can try it: an AI Lab address such as "denoise/sunet-awgn". */
+      lab: z.string().optional(),
+      /** The paper and code the article is about. */
+      links: z
+        .object({
+          paper: z.url().optional(),
+          arxiv: z.url().optional(),
+          code: z.url().optional(),
+          /** A talk or explainer video. */
+          video: z.url().optional(),
+          slides: z.url().optional(),
+          /** Another place to try it, e.g. a Hugging Face Space. */
+          demo: z.url().optional(),
+        })
+        .default({}),
+      draft: z.boolean().optional(),
+    }),
+});
+
+export const collections = { experience, competitions, publications, patents, education, albums, ajie, journey, aerials, articles };
