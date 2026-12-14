@@ -75,17 +75,22 @@ const { images, alt, labels, sizes = '(min-width: 1000px) 540px, 100vw', ratio =
       }
     });
 
+    const mark = () => {
+      dots.forEach((d, i) => (i === index ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current')));
+      if (current) current.textContent = String(index + 1);
+    };
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
           if (!e.isIntersecting) continue;
           index = slides.indexOf(e.target as HTMLElement);
-          dots.forEach((d, i) => (i === index ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current')));
-          if (current) current.textContent = String(index + 1);
+          mark();
         }
       },
       { root: track, threshold: 0.6 },
     );
+    // An in-place language switch writes the fetched page's first-slide state back.
+    document.addEventListener('langswap', mark);
     slides.forEach((s) => io.observe(s));
   });
 </script>

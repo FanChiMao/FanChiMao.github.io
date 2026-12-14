@@ -183,17 +183,18 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
       });
 
       // ---- Language links ([data-lang-link])
-      // Personal world: swap text in place (no reload). Elsewhere, or if the swap is not
-      // possible: prefetch on intent, remember the scroll spot and navigate.
-      const inPlace = document.documentElement.dataset.world === 'personal';
-      if (inPlace) handleHistory((href) => go(href, true));
+      // Swap text in place (no reload) unless the page opts out with <main data-lang-swap="off">
+      // (its scripts keep translated text of their own). There, or if the swap is not possible:
+      // prefetch on intent, remember the scroll spot and navigate.
+      const swappable = () => !document.querySelector('main[data-lang-swap="off"]');
+      handleHistory((href) => go(href, true));
 
       const prefetched = new Set<string>();
       const canPrefetch = document.createElement('link').relList.supports?.('prefetch');
       const prefetch = (a: HTMLAnchorElement) => {
         if (a.hasAttribute('aria-current') || prefetched.has(a.href)) return;
         prefetched.add(a.href);
-        if (inPlace) return warm(a.href);
+        if (swappable()) return warm(a.href);
         if (canPrefetch) {
           const link = document.createElement('link');
           link.rel = 'prefetch';
@@ -250,7 +251,7 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
           ev.preventDefault();
           return;
         }
-        if (!inPlace) return rememberSpot(a.href);
+        if (!swappable()) return rememberSpot(a.href);
         ev.preventDefault();
         const href = a.href;
         swapLanguage(href).then((ok) => {

@@ -107,6 +107,8 @@ import LabTry from '@/components/lab/LabTry.astro';
       btn.querySelector('[data-label]')!.textContent = (expanded ? btn.dataset.less : btn.dataset.more) ?? '';
     };
     sync();
+    // An in-place language switch writes the fetched page's label back: put the right one in.
+    document.addEventListener('langswap', sync);
     btn.addEventListener('click', () => {
       const expand = !grid.classList.contains('is-expanded');
       grid.classList.toggle('is-expanded', expand);

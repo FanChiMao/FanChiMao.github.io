@@ -59,7 +59,8 @@ const vmQuery = new URLSearchParams({ d: vm.id, w: String(vm.width), t: 'm', ...
             <Icon name="lucide:globe" />
             {t.footer.visitors}
           </figcaption>
-          <div class="footer__map">
+          <!-- The third-party widget adds its own nodes here: the language switch leaves it alone. -->
+          <div class="footer__map" data-swap-skip>
             <script is:inline type="text/javascript" id="mapmyvisitors" src={`https://mapmyvisitors.com/map.js?${vmQuery}`} onerror="this.closest('figure').remove()"></script>
             <script is:inline>
               // The widget renders as <a target="_top" href="http://...">; open it in a new tab instead.

@@ -1,5 +1,6 @@
 /**
- * In-place language switch (personal world).
+ * In-place language switch, on every page that does not opt out with
+ * <main data-lang-swap="off"> (pages whose scripts keep translated text of their own).
  *
  * Every locale of a page is rendered from the same template, so the DOM has
  * the same shape and only text and a few attributes differ. Instead of
@@ -7,8 +8,11 @@
  * patch just those differences: canvases, running animations, scroll
  * position and component state are left alone, so nothing flashes.
  *
- * If the trees do not line up exactly (some markup differs per locale), the
- * caller falls back to a normal navigation. Each locale keeps its own real
+ * Translated prose often differs in inline markup (a link in one language, a
+ * bold word in another, one more list item). Where the trees stop lining up
+ * inside static content (no ids, no script hooks, no controls), that element's
+ * children are replaced wholesale. Anything else that does not line up makes
+ * the caller fall back to a normal navigation. Each locale keeps its own real
  * URL, so crawlers and direct visits are unaffected.
  */
 
@@ -18,10 +22,25 @@ const ROOTS = ['[data-nav]', '#main', 'footer.footer'];
 const RUNTIME_ATTRS = new Set(['class', 'style', 'open', 'aria-expanded', 'aria-pressed', 'hidden', 'width', 'height', 'data-state', 'data-id', 'data-ai-illustrations', 'data-view']);
 /** Localised attributes that may be present in one locale and absent in another. */
 const OPTIONAL_ATTRS = new Set(['aria-current', 'title', 'aria-label', 'lang', 'hreflang']);
-/** Subtrees not compared: their content is script-generated or locale-independent. */
-const OPAQUE_TAGS = new Set(['SCRIPT', 'STYLE', 'CANVAS', 'TEMPLATE', 'IFRAME']);
+/**
+ * Subtrees not compared: their content is script-generated or locale-independent.
+ * NOSCRIPT: the live page holds its content as text, DOMParser (scripting off) as elements.
+ */
+const OPAQUE_TAGS = new Set(['SCRIPT', 'STYLE', 'CANVAS', 'TEMPLATE', 'IFRAME', 'NOSCRIPT']);
 
 type Patch = () => void;
+
+/** Elements that carry state or behaviour: content holding one is never replaced wholesale. */
+const LIVE_TAGS = new Set([...OPAQUE_TAGS, 'VIDEO', 'AUDIO', 'INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'DETAILS', 'DIALOG', 'FORM']);
+
+/** True if nothing under `el` could be referenced by a script: no ids, no data-* hooks, no controls. */
+function isStatic(el: Element): boolean {
+  for (const d of Array.from(el.querySelectorAll('*'))) {
+    if (LIVE_TAGS.has(d.tagName.toUpperCase()) || d.id) return false;
+    for (const name of d.getAttributeNames()) if (name.startsWith('data-') && !name.startsWith('data-astro-')) return false;
+  }
+  return true;
+}
 
 function syncAttrs(cur: Element, next: Element, patches: Patch[]) {
   for (const { name, value } of Array.from(next.attributes)) {
@@ -31,6 +50,9 @@ function syncAttrs(cur: Element, next: Element, patches: Patch[]) {
     if (OPTIONAL_ATTRS.has(name) && !next.hasAttribute(name)) patches.push(() => cur.removeAttribute(name));
   }
 }
+
+/** The innermost element where the last swap gave up, for the console. */
+let mismatch: Element | null = null;
 
 /** Collects patches turning `cur` into `next`; false if their structure differs. */
 function diff(cur: Node, next: Node, patches: Patch[]): boolean {
@@ -44,11 +66,23 @@ function diff(cur: Node, next: Node, patches: Patch[]): boolean {
   const b = next as Element;
   if (a.tagName !== b.tagName) return false;
   if (OPAQUE_TAGS.has(a.tagName) || a.hasAttribute('data-swap-skip')) return true;
+  // The same icon: astro-icon defines each <symbol> at its first use on the page, which can fall
+  // elsewhere in another locale; the icon itself never changes, so keep ours untouched.
+  if (a.hasAttribute('data-icon') && a.getAttribute('data-icon') === b.getAttribute('data-icon')) return true;
   syncAttrs(a, b, patches);
   const ac = a.childNodes;
   const bc = b.childNodes;
-  if (ac.length !== bc.length) return false;
-  for (let i = 0; i < ac.length; i++) if (!diff(ac[i], bc[i], patches)) return false;
+  const mark = patches.length;
+  let same = ac.length === bc.length;
+  for (let i = 0; same && i < ac.length; i++) same = diff(ac[i], bc[i], patches);
+  if (same) return true;
+  // The children differ in shape: take the translated ones as they are, if nothing in either is live.
+  patches.length = mark;
+  if (!isStatic(a) || !isStatic(b)) {
+    mismatch ??= a;
+    return false;
+  }
+  patches.push(() => a.replaceChildren(...Array.from(bc, (n) => document.importNode(n, true))));
   return true;
 }
 
@@ -104,7 +138,11 @@ export async function swapLanguage(url: string, { push = true } = {}): Promise<b
   for (const sel of ROOTS) {
     const cur = document.querySelector(sel);
     const next = doc.querySelector(sel);
-    if (!cur || !next || !diff(cur, next, patches)) return false;
+    mismatch = null;
+    if (!cur || !next || !diff(cur, next, patches)) {
+      console.info('[lang-swap] this page differs from its translation here, so it is loaded instead:', mismatch ?? sel);
+      return false;
+    }
   }
 
   const anchor = anchorAtTop();
