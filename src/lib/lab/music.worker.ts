@@ -1,6 +1,7 @@
 /**
  * The AI Lab's music tool in a worker: Open-Unmix separates one part of a song, Basic Pitch turns
- * a part into notes (music-dsp.ts does the signal processing around both).
+ * a part into notes (music-dsp.ts does the signal processing around both), and the song's onsets
+ * are measured for the beats of the score (music-score.ts).
  *
  * Both run on the processor (WebAssembly). Open-Unmix is three bidirectional LSTMs, which WebGPU
  * cannot run: ONNX Runtime would send them back to the CPU and copy every chunk across, about ten
@@ -9,6 +10,7 @@
 import type { MusicMessage, MusicRequest } from './protocol';
 import { fetchModel, getOrt, isMemoryError } from './runtime';
 import { BINS, BP_SAMPLES, bpNotes, bpUnwrap, bpWindows, separate } from './music-dsp';
+import { onsetEnvelope } from './music-score';
 
 const post = (m: MusicMessage, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 
@@ -73,7 +75,10 @@ async function handle(req: MusicRequest) {
       const nf = bpUnwrap(note, count, 88, req.audio.length);
       const of = bpUnwrap(onset, count, 88, req.audio.length);
       const notes = bpNotes(nf.data, of.data, nf.frames);
-      post({ type: 'notes', id: req.id, notes, ms: performance.now() - t0 });
+      const ms = performance.now() - t0;
+      // The song's onsets, for the beats the score is written on (a tenth of a second or so).
+      const envelope = onsetEnvelope(req.mix);
+      post({ type: 'notes', id: req.id, notes, envelope, ms }, [envelope.buffer]);
     }
   } catch (err) {
     const message = (err as Error)?.message ?? String(err);

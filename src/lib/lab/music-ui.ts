@@ -5,10 +5,13 @@
  * The page decodes the song (the browser resamples it to 44.1 kHz), the worker does the models.
  * Every version plays in step (original, the part, the rest, the notes as a synth), so switching
  * between them is instant; the stage draws their waveforms and, once transcribed, a piano roll.
+ * The notes are also written out as sheet music (music-score.ts puts them on bars and beats,
+ * OpenSheetMusicDisplay engraves them, loaded only then), following playback bar by bar.
  */
 import type { MusicMessage, MusicRequest } from './protocol';
 import type { Note } from './music-dsp';
 import { toMidi, toWav } from './music-dsp';
+import { timeAt, toScore, unitAt, type Score } from './music-score';
 import MusicWorker from './music.worker.ts?worker';
 import { begin, end, isMobile } from './guard';
 
@@ -54,6 +57,14 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
   const timeLabel = $<HTMLElement>('[data-music-time]');
   const listen = $<HTMLElement>('[data-music-listen]');
   const saves = $<HTMLElement>('[data-music-saves]');
+  const scoreBox = $<HTMLElement>('[data-music-score]');
+  const sheetBox = $<HTMLElement>('[data-music-sheet-box]');
+  const sheetEl = $<HTMLElement>('[data-music-sheet]');
+  const mark = $<HTMLElement>('[data-music-mark]');
+  const scoreInfo = $<HTMLElement>('[data-music-score-info]');
+  const tempoBtns = root.querySelectorAll<HTMLButtonElement>('[data-music-tempo]');
+  const views = $<HTMLElement>('[data-music-views]');
+  const scoreNote = $<HTMLElement>('[data-music-score-note]');
   const { signal } = opts;
   const t = cfg.text as Record<string, string> & MusicConfig['text'];
   const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
@@ -87,6 +98,11 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
   let stemOf: Stem | null = null; // the part `stem` and `rest` hold
   let notes: Note[] = [];
   let pick: Track = 'mix';
+  // The score: the song's onset envelope (from the worker), the notes on bars, and the engraver.
+  let envelope: Float32Array | null = null;
+  let score: Score | null = null;
+  let tempoScale = 1;
+  let view: 'wave' | 'score' = 'wave';
   let busy = false;
   let job = 0;
 
@@ -119,8 +135,11 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     peaks.set(buf, p);
     return p;
   };
-  // The stage is dark in both themes, so it has its own colours (the stage's gold, as on the other tools).
-  const colours = () => ({ accent: '#ffc864', text: '#ffffff', muted: 'rgba(255,255,255,0.55)', line: 'rgba(255,255,255,0.07)' });
+  // The stage's gold on the dark stage, as on the other tools; ink on paper in light mode.
+  const colours = () =>
+    document.documentElement.dataset.theme === 'dark'
+      ? { accent: '#ffc864', text: '#ffffff', muted: 'rgba(255,255,255,0.55)', line: 'rgba(255,255,255,0.07)', tab: 'rgba(11,16,32,0.78)' }
+      : { accent: '#c98a12', text: '#0c1222', muted: 'rgba(12,18,34,0.5)', line: 'rgba(12,18,34,0.06)', tab: 'rgba(255,255,255,0.85)' };
   const duration = () => buffers.mix?.duration ?? 0;
   const lanes = (): { track: Track; label: string }[] => {
     if (!buffers.mix) return [];
@@ -168,6 +187,14 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       g.fillStyle = c.line;
       for (let p = lo; p <= hi; p++) if ([1, 3, 6, 8, 10].includes(p % 12)) g.fillRect(x0, top + (hi - p) * rh, w, rh);
       g.globalAlpha = 1;
+      if (score) {
+        // Bar lines of the score, so the roll and the sheet line up.
+        g.fillStyle = c.line;
+        for (let b = 0; b <= score.bars; b++) {
+          const sec = timeAt(score.grid, b * 16);
+          if (sec >= 0 && sec <= dur) g.fillRect(px(sec) - dpr / 2, top, dpr, roll - pad);
+        }
+      }
       for (const [s, e, p, a] of notes) {
         const on = at >= s && at < e;
         g.fillStyle = on ? c.text : c.accent;
@@ -196,9 +223,9 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
         g.fillRect(x0 + x * step, y1, Math.max(1, step * 0.8), Math.max(1, y2 - y1));
       }
       g.globalAlpha = 1;
-      // The label on a small dark tab, so it reads over the waveform.
+      // The label on a small tab, so it reads over the waveform.
       const tw = g.measureText(lane.label).width + 10 * dpr;
-      g.fillStyle = 'rgba(11,16,32,0.78)';
+      g.fillStyle = c.tab;
       g.beginPath();
       g.roundRect(x0, top, tw, 17 * dpr, 4 * dpr);
       g.fill();
@@ -244,16 +271,154 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     draw(at);
     drawWave(at);
     label(at);
+    follow(at);
     seek.value = String(Math.round(at * 10));
   };
+  // Redraw when the theme changes.
+  const themeWatch = new MutationObserver(() => refresh());
+  themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  signal.addEventListener('abort', () => themeWatch.disconnect());
   let resizeFrame = 0;
   window.addEventListener(
     'resize',
     () => {
       cancelAnimationFrame(resizeFrame);
-      resizeFrame = requestAnimationFrame(refresh);
+      resizeFrame = requestAnimationFrame(() => {
+        if (score && view === 'score' && sheetBox.clientWidth !== laidWidth) engrave();
+        refresh();
+      });
     },
     { signal },
+  );
+
+  // ---- Sheet music, the stage's second view. The engraver (about 1 MB) loads with the first score;
+  // the highlight follows playback bar by bar, and a click on a bar plays from there.
+  let osmd: any = null;
+  let boxes: ({ x: number; y: number; w: number; h: number } | null)[] = [];
+  let markBar = -2;
+  let laidWidth = 0;
+  const engrave = () => {
+    const narrow = sheetBox.clientWidth < 560;
+    osmd.zoom = narrow ? 0.6 : 0.8;
+    osmd.render();
+    laidWidth = sheetBox.clientWidth;
+    // Each bar's box (all staves), in pixels from the top left of the sheet.
+    const unit = 10 * osmd.zoom;
+    boxes = (osmd.GraphicSheet?.MeasureList ?? []).map((staves: any[]) => {
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (const gm of staves ?? []) {
+        const ps = gm?.PositionAndShape;
+        if (!ps) continue;
+        x0 = Math.min(x0, ps.AbsolutePosition.x);
+        x1 = Math.max(x1, ps.AbsolutePosition.x + ps.Size.width);
+        // From the top staff line to the bottom one (a staff is 4 units tall), with room for stems.
+        y0 = Math.min(y0, ps.AbsolutePosition.y);
+        y1 = Math.max(y1, ps.AbsolutePosition.y + 4);
+      }
+      if (!Number.isFinite(x0)) return null;
+      return { x: x0 * unit, y: (y0 - 3) * unit, w: (x1 - x0) * unit, h: (y1 - y0 + 6) * unit };
+    });
+    markBar = -2;
+    follow(position());
+  };
+  /** Moves the highlight to the bar being played; scrolls the sheet along while playing. */
+  function follow(at: number) {
+    if (!score || !boxes.length || scoreBox.hidden) return;
+    const bar = playing || at > 0 ? Math.floor(unitAt(score.grid, at) / 16) : -1;
+    if (bar === markBar) return;
+    markBar = bar;
+    const b = boxes[bar];
+    mark.hidden = !b;
+    if (!b) return;
+    const y = b.y + sheetEl.offsetTop;
+    Object.assign(mark.style, { left: `${b.x + sheetEl.offsetLeft}px`, top: `${y}px`, width: `${b.w}px`, height: `${b.h}px` });
+    if (playing && (y < sheetBox.scrollTop || y + b.h > sheetBox.scrollTop + sheetBox.clientHeight)) sheetBox.scrollTo({ top: Math.max(0, y - 12), behavior: 'smooth' });
+  }
+  const setView = (v: 'wave' | 'score', lay = true) => {
+    view = score ? v : 'wave';
+    scoreBox.hidden = view !== 'score';
+    views.hidden = !score;
+    scoreNote.hidden = !score;
+    views.querySelectorAll<HTMLElement>('[data-music-view]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.musicView === view)));
+    if (lay && view === 'score' && osmd && sheetBox.clientWidth !== laidWidth) engrave();
+    markBar = -2;
+    follow(position());
+  };
+  views.addEventListener(
+    'click',
+    (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-music-view]');
+      if (b) setView(b.dataset.musicView as 'wave' | 'score');
+    },
+    { signal },
+  );
+  const program = (stem: Stem) => (stem === 'bass' ? 33 : 0);
+  const writeScore = async () => {
+    if (!envelope || !notes.length || !stemOf) return;
+    score = toScore(notes, envelope, duration(), { title: name, part: t.parts[stemOf], program: program(stemOf), scale: tempoScale });
+    const key = fill(score.key.minor ? t.keyMinor : t.keyMajor, { k: score.key.name });
+    scoreInfo.textContent = fill(t.scoreInfo, { bpm: Math.round(score.grid.bpm), key });
+    tempoBtns.forEach((b) => (b.disabled = Number(b.dataset.musicTempo) * tempoScale > 2 || Number(b.dataset.musicTempo) * tempoScale < 0.5));
+    setView('score', false); // laid out below, once the new score is loaded
+    if (!osmd) {
+      const { OpenSheetMusicDisplay } = await import('opensheetmusicdisplay');
+      osmd = new OpenSheetMusicDisplay(sheetEl, {
+        autoResize: false,
+        backend: 'svg',
+        autoBeam: true,
+        drawTitle: false,
+        drawSubtitle: false,
+        drawComposer: false,
+        drawLyricist: false,
+        drawCredits: false,
+        drawPartNames: false,
+        drawMeasureNumbers: true,
+        drawingParameters: 'compacttight',
+      });
+    }
+    await osmd.load(score.xml);
+    engrave();
+    draw();
+  };
+  const clearScore = () => {
+    score = null;
+    envelope = null;
+    tempoScale = 1;
+    boxes = [];
+    laidWidth = 0;
+    mark.hidden = true;
+    osmd?.clear();
+    setView('wave');
+  };
+  sheetBox.addEventListener(
+    'click',
+    (e) => {
+      if (!score || busy) return;
+      const r = sheetEl.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      const bar = boxes.findIndex((b) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+      if (bar >= 0) seekTo(Math.max(0, timeAt(score.grid, bar * 16)) + 0.001);
+    },
+    { signal },
+  );
+  tempoBtns.forEach((btn) =>
+    btn.addEventListener(
+      'click',
+      async () => {
+        if (!score || busy) return;
+        tempoScale *= Number(btn.dataset.musicTempo);
+        try {
+          await writeScore();
+        } catch (err) {
+          fail(err);
+        }
+      },
+      { signal },
+    ),
   );
 
   // ---- Playback: every version starts together, each through its own gain, so the listen
@@ -359,10 +524,10 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     });
     listen.hidden = !buffers.stem;
     saves.querySelectorAll<HTMLElement>('[data-music-save]').forEach((el) => {
-      const what = el.dataset.musicSave as 'stem' | 'rest' | 'midi';
-      el.hidden = what === 'midi' ? !notes.length : !buffers[what];
+      const what = el.dataset.musicSave as 'stem' | 'rest' | 'midi' | 'xml';
+      el.hidden = what === 'midi' ? !notes.length : what === 'xml' ? !score : !buffers[what];
       const nameEl = el.querySelector<HTMLElement>('[data-music-save-name]');
-      if (nameEl && stem) nameEl.textContent = what === 'stem' ? t.parts[stem] : what === 'rest' ? t.rest[stem] : 'MIDI';
+      if (nameEl && stem) nameEl.textContent = what === 'stem' ? t.parts[stem] : what === 'rest' ? t.rest[stem] : what === 'midi' ? 'MIDI' : 'MusicXML';
     });
     saves.hidden = !buffers.stem;
     const drums = (stemOf ?? chosenStem()) === 'drums';
@@ -383,8 +548,9 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-music-save]');
       if (!el || !stemOf) return;
-      const what = el.dataset.musicSave as 'stem' | 'rest' | 'midi';
-      if (what === 'midi') return download(toMidi(notes, stemOf === 'bass' ? 33 : 0), `${name}_${stemOf}.mid`, 'audio/midi');
+      const what = el.dataset.musicSave as 'stem' | 'rest' | 'midi' | 'xml';
+      if (what === 'midi') return download(toMidi(notes, program(stemOf)), `${name}_${stemOf}.mid`, 'audio/midi');
+      if (what === 'xml') return score && download(new TextEncoder().encode(score.xml) as Uint8Array<ArrayBuffer>, `${name}_${stemOf}.musicxml`, 'application/vnd.recordare.musicxml+xml');
       const buf = buffers[what]!;
       const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
       download(toWav(chans, buf.sampleRate), `${name}_${what === 'stem' ? stemOf : `no-${stemOf}`}.wav`, 'audio/wav');
@@ -427,6 +593,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     sampleBtn.disabled = on;
     root.querySelectorAll<HTMLInputElement>('[data-music-stem]').forEach((r) => (r.disabled = on));
     drop.classList.toggle('is-disabled', on);
+    if (on) tempoBtns.forEach((b) => (b.disabled = true));
     if (on) begin('music');
     else end();
     showResults();
@@ -468,6 +635,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       buffers = { mix, stem: stemBuf, rest: restBuf };
       stemOf = stem;
       notes = [];
+      clearScore();
       say(fill(t.separated, { s: Math.round(mix.duration), t: (res.ms / 1000).toFixed(1) }));
       runLabel.textContent = t.again;
       choosePick('stem');
@@ -515,24 +683,40 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     running = t.transcribing;
     showHud(fill(running, { n: 0, t: '…' }), 0);
     try {
-      // Mono at 22.05 kHz, as Basic Pitch takes it: the browser downmixes and resamples.
-      const off = new OfflineAudioContext(1, Math.ceil(stemBuf.length / 2), 22050);
-      const src = off.createBufferSource();
-      src.buffer = stemBuf;
-      src.connect(off.destination);
-      src.start();
-      const mono = (await off.startRendering()).getChannelData(0).slice();
-      const res = await ask({ type: 'transcribe', id: mine, model: basicPitch, audio: mono }, [mono.buffer]);
+      // Mono at 22.05 kHz, as Basic Pitch takes it: the browser downmixes and resamples. The whole
+      // song goes too, for the beats.
+      const mono22 = async (buf: AudioBuffer) => {
+        const off = new OfflineAudioContext(1, Math.ceil(buf.length / 2), 22050);
+        const src = off.createBufferSource();
+        src.buffer = buf;
+        src.connect(off.destination);
+        src.start();
+        return (await off.startRendering()).getChannelData(0).slice();
+      };
+      const mono = await mono22(stemBuf);
+      const mix = await mono22(buffers.mix!);
+      const res = await ask({ type: 'transcribe', id: mine, model: basicPitch, audio: mono, mix }, [mono.buffer, mix.buffer]);
       if (res.type === 'error') throw Object.assign(new Error(res.message), { memory: res.memory });
       if (res.type !== 'notes') return;
       notes = res.notes;
+      clearScore();
       if (!notes.length) {
         say(t.noNotes);
         delete buffers.midi;
       } else {
         buffers.midi = await synth(notes, stemBuf.duration);
-        say(fill(t.notes, { n: notes.length, t: (res.ms / 1000).toFixed(1) }));
+        const found = fill(t.notes, { n: notes.length, t: (res.ms / 1000).toFixed(1) });
+        say(found);
         choosePick('midi');
+        envelope = res.envelope;
+        showHud(t.laying, null);
+        try {
+          await writeScore();
+        } catch (err) {
+          console.error(err);
+          clearScore();
+          say(`${found} ${t.scoreFailed}`);
+        }
       }
     } catch (err) {
       fail(err);
@@ -550,6 +734,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     buffers = {};
     stemOf = null;
     notes = [];
+    clearScore();
     pick = 'mix';
     peaks.clear();
     runLabel.textContent = t.run[chosenStem()] ?? '';

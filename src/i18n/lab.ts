@@ -109,6 +109,20 @@ interface LabUi {
     notes: string;
     noNotes: string;
     save: string;
+    /** The sheet music written from the notes. */
+    score: string;
+    /** `{bpm}` and `{key}` (keyMajor or keyMinor, with `{k}` the key's letter). */
+    scoreInfo: string;
+    keyMajor: string;
+    keyMinor: string;
+    scoreNote: string;
+    laying: string;
+    scoreFailed: string;
+    half: string;
+    double: string;
+    /** The stage's two views: waveforms (and piano roll), or the score. */
+    view: string;
+    wave: string;
   };
   /** Per model: one line on what it is and what it was trained on. */
   models: Record<ModelId, string>;
@@ -135,7 +149,7 @@ interface LabUi {
 const en: LabUi = {
   meta: {
     title: 'AI Lab',
-    description: 'Try my image restoration, vehicle tracking and music models live: brighten, dehaze, denoise, derain, deblur and retouch photos, track cars in low-frame-rate video, or separate a song into parts and transcribe them to MIDI. Runs on your device; nothing is uploaded.',
+    description: 'Try my image restoration, vehicle tracking and music models live: brighten, dehaze, denoise, derain, deblur and retouch photos, track cars in low-frame-rate video, or separate a song into parts and transcribe them to sheet music and MIDI. Runs on your device; nothing is uploaded.',
   },
   kicker: '52Hz AI Lab',
   title: 'AI Lab',
@@ -148,7 +162,7 @@ const en: LabUi = {
     deblur: { name: 'Deblur', desc: 'Sharpens photos smeared by camera shake or moving subjects.' },
     retouch: { name: 'Auto Retouch', desc: 'Adjusts a photo’s color and contrast the way a photo editor would.' },
     track: { name: 'Vehicle Tracking', desc: 'Finds every car in traffic-camera footage and keeps the same number on it from frame to frame.' },
-    music: { name: 'Music Separation', desc: 'Pulls the vocals, drums, bass or other instruments out of a song, then writes that part down as MIDI notes.' },
+    music: { name: 'Music Separation', desc: 'Pulls the vocals, drums, bass or other instruments out of a song, then writes that part down as sheet music and MIDI.' },
   },
   poweredBy: 'Model',
   open: 'Try it',
@@ -205,7 +219,7 @@ const en: LabUi = {
     noCars: 'No cars found in this frame.',
   },
   music: {
-    lead: 'From CyberAudio, our 3rd-place entry at Intel DevCup 2022: Open-Unmix pulls one part out of a song, then Basic Pitch writes that part down as MIDI notes.',
+    lead: 'From CyberAudio, our 3rd-place entry at Intel DevCup 2022: Open-Unmix pulls one part out of a song, then Basic Pitch writes that part down as notes, shown as sheet music and saved as MIDI.',
     competition: 'Competition',
     article: 'Article',
     part: 'Part to separate',
@@ -233,7 +247,7 @@ const en: LabUi = {
     sample: 'The Basics, “Time Poor” · 30 s (CC BY 3.0)',
     credit: 'Sample: a 30 s excerpt of “Time Poor” by The Basics, from Wikimedia Commons',
     again: 'Separate again',
-    transcribe: 'Transcribe to MIDI',
+    transcribe: 'Transcribe',
     drums: 'Drums have no pitch to write down, so they cannot be transcribed.',
     decoding: 'Reading the song…',
     separating: 'Separating… {n} / {t}',
@@ -249,6 +263,17 @@ const en: LabUi = {
     notes: 'Found {n} notes in {t} s.',
     noNotes: 'No notes found in this part.',
     save: 'Download',
+    score: 'Sheet music',
+    scoreInfo: '♩ = {bpm} · {key} · 4/4',
+    keyMajor: '{k} major',
+    keyMinor: '{k} minor',
+    scoreNote: 'Tempo, beats and key are estimated from the song and rhythms are rounded to sixteenth notes, so read it as a draft to check by ear. Click a bar to play from there.',
+    laying: 'Writing the score…',
+    scoreFailed: 'The sheet music could not be drawn; the MIDI file can still be downloaded.',
+    view: 'View',
+    wave: 'Waveforms',
+    half: 'Half the tempo',
+    double: 'Double the tempo',
   },
   models: {
     'hwmnet-lol': 'HWMNet, my low-light enhancement network (ICIP 2022), trained on the LOL dataset.',
@@ -295,7 +320,7 @@ const en: LabUi = {
 const zhTw: LabUi = {
   meta: {
     title: 'AI 實驗室',
-    description: '線上試用我設計的影像修復、車輛追蹤與音樂模型：暗光提亮、去霧、去噪、去雨、去模糊、自動修圖、低幀率影片的車輛追蹤，以及把歌曲分離成各聲部並轉成 MIDI。在你的裝置上推論，照片、影片與音檔都不會上傳。',
+    description: '線上試用我設計的影像修復、車輛追蹤與音樂模型：暗光提亮、去霧、去噪、去雨、去模糊、自動修圖、低幀率影片的車輛追蹤，以及把歌曲分離成各聲部並轉成樂譜與 MIDI。在你的裝置上推論，照片、影片與音檔都不會上傳。',
   },
   kicker: '52Hz AI Lab',
   title: 'AI 實驗室',
@@ -308,7 +333,7 @@ const zhTw: LabUi = {
     deblur: { name: '去模糊', desc: '修正手震或移動物體造成的模糊，讓照片變清楚。' },
     retouch: { name: '自動修圖', desc: '像修圖師一樣，自動調整照片的色調和對比。' },
     track: { name: '車輛追蹤', desc: '找出路口監視器畫面裡的每一台車，並在每一格畫面中標上同一個編號。' },
-    music: { name: '音源分離與轉譜', desc: '從歌曲中分離出人聲、鼓、貝斯或其他樂器，再把這個聲部轉成 MIDI 音符。' },
+    music: { name: '音源分離與轉譜', desc: '從歌曲中分離出人聲、鼓、貝斯或其他樂器，再把這個聲部轉成樂譜與 MIDI。' },
   },
   poweredBy: '模型',
   open: '試用',
@@ -365,7 +390,7 @@ const zhTw: LabUi = {
     noCars: '這一格沒有偵測到車。',
   },
   music: {
-    lead: '來自我們在 Intel DevCup 2022 拿下第 3 名的 CyberAudio：先用 Open-Unmix 從歌曲中分離出一個聲部，再用 Basic Pitch 把這個聲部轉成 MIDI 音符。',
+    lead: '來自我們在 Intel DevCup 2022 拿下第 3 名的 CyberAudio：先用 Open-Unmix 從歌曲中分離出一個聲部，再用 Basic Pitch 把這個聲部轉成音符，排成五線譜，也能存成 MIDI。',
     competition: '比賽',
     article: '技術文章',
     part: '要分離的聲部',
@@ -393,7 +418,7 @@ const zhTw: LabUi = {
     sample: 'The Basics《Time Poor》· 30 秒（CC BY 3.0）',
     credit: '範例歌曲：The Basics《Time Poor》節錄 30 秒，來自 Wikimedia Commons',
     again: '再分離一次',
-    transcribe: '轉成 MIDI',
+    transcribe: '轉成樂譜',
     drums: '鼓沒有音高可以記譜，所以無法轉譜。',
     decoding: '讀取歌曲中…',
     separating: '分離中… {n} / {t}',
@@ -409,6 +434,17 @@ const zhTw: LabUi = {
     notes: '找到 {n} 個音符，花了 {t} 秒。',
     noNotes: '這個聲部沒有找到音符。',
     save: '下載',
+    score: '樂譜',
+    scoreInfo: '♩ = {bpm} · {key} · 4/4 拍',
+    keyMajor: '{k} 大調',
+    keyMinor: '{k} 小調',
+    scoreNote: '速度、拍點與調號都是從歌曲自動估計的，節奏也簡化成十六分音符，請當成草稿，邊聽邊對照。點一下小節就會從那裡播放。',
+    laying: '排版樂譜中…',
+    scoreFailed: '樂譜無法排版，MIDI 檔仍可下載。',
+    view: '檢視',
+    wave: '波形',
+    half: '速度減半',
+    double: '速度加倍',
   },
   models: {
     'hwmnet-lol': 'HWMNet 是我的低光影像增強網路（ICIP 2022），以 LOL 資料集訓練。',
@@ -455,7 +491,7 @@ const zhTw: LabUi = {
 const zhCn: LabUi = {
   meta: {
     title: 'AI 实验室',
-    description: '在线试用我设计的图像修复、车辆追踪与音乐模型：暗光增强、去雾、去噪、去雨、去模糊、自动修图、低帧率视频的车辆追踪，以及把歌曲分离成各声部并转成 MIDI。在你的设备上推理，照片、视频与音频都不会上传。',
+    description: '在线试用我设计的图像修复、车辆追踪与音乐模型：暗光增强、去雾、去噪、去雨、去模糊、自动修图、低帧率视频的车辆追踪，以及把歌曲分离成各声部并转成乐谱与 MIDI。在你的设备上推理，照片、视频与音频都不会上传。',
   },
   kicker: '52Hz AI Lab',
   title: 'AI 实验室',
@@ -468,7 +504,7 @@ const zhCn: LabUi = {
     deblur: { name: '去模糊', desc: '修正手抖或移动物体造成的模糊，让照片变清晰。' },
     retouch: { name: '自动修图', desc: '像修图师一样，自动调整照片的色调和对比度。' },
     track: { name: '车辆追踪', desc: '找出路口监控画面里的每一辆车，并在每一帧画面中标上同一个编号。' },
-    music: { name: '音源分离与转谱', desc: '从歌曲中分离出人声、鼓、贝斯或其他乐器，再把这个声部转成 MIDI 音符。' },
+    music: { name: '音源分离与转谱', desc: '从歌曲中分离出人声、鼓、贝斯或其他乐器，再把这个声部转成乐谱与 MIDI。' },
   },
   poweredBy: '模型',
   open: '试用',
@@ -525,7 +561,7 @@ const zhCn: LabUi = {
     noCars: '这一帧没有检测到车。',
   },
   music: {
-    lead: '来自我们在 Intel DevCup 2022 获得第 3 名的 CyberAudio：先用 Open-Unmix 从歌曲中分离出一个声部，再用 Basic Pitch 把这个声部转成 MIDI 音符。',
+    lead: '来自我们在 Intel DevCup 2022 获得第 3 名的 CyberAudio：先用 Open-Unmix 从歌曲中分离出一个声部，再用 Basic Pitch 把这个声部转成音符，排成五线谱，也能存成 MIDI。',
     competition: '比赛',
     article: '技术文章',
     part: '要分离的声部',
@@ -553,7 +589,7 @@ const zhCn: LabUi = {
     sample: 'The Basics《Time Poor》· 30 秒（CC BY 3.0）',
     credit: '示例歌曲：The Basics《Time Poor》节选 30 秒，来自 Wikimedia Commons',
     again: '再分离一次',
-    transcribe: '转成 MIDI',
+    transcribe: '转成乐谱',
     drums: '鼓没有音高可以记谱，所以无法转谱。',
     decoding: '读取歌曲中…',
     separating: '分离中… {n} / {t}',
@@ -569,6 +605,17 @@ const zhCn: LabUi = {
     notes: '找到 {n} 个音符，用时 {t} 秒。',
     noNotes: '这个声部没有找到音符。',
     save: '下载',
+    score: '乐谱',
+    scoreInfo: '♩ = {bpm} · {key} · 4/4 拍',
+    keyMajor: '{k} 大调',
+    keyMinor: '{k} 小调',
+    scoreNote: '速度、拍点与调号都是从歌曲自动估计的，节奏也简化成十六分音符，请当作草稿，边听边对照。点一下小节就会从那里播放。',
+    laying: '排版乐谱中…',
+    scoreFailed: '乐谱无法排版，MIDI 文件仍可下载。',
+    view: '视图',
+    wave: '波形',
+    half: '速度减半',
+    double: '速度加倍',
   },
   models: {
     'hwmnet-lol': 'HWMNet 是我的低光图像增强网络（ICIP 2022），以 LOL 数据集训练。',
@@ -615,7 +662,7 @@ const zhCn: LabUi = {
 const ja: LabUi = {
   meta: {
     title: 'AI ラボ',
-    description: '私が設計した画像復元、車両追跡、音楽のモデルをその場で試せます。暗所補正、霧除去、ノイズ除去、雨除去、ブレ補正、自動レタッチ、低フレームレート動画の車両追跡、曲のパート分離と MIDI への採譜。端末上で推論し、写真、動画、音声はアップロードされません。',
+    description: '私が設計した画像復元、車両追跡、音楽のモデルをその場で試せます。暗所補正、霧除去、ノイズ除去、雨除去、ブレ補正、自動レタッチ、低フレームレート動画の車両追跡、曲のパート分離と楽譜、MIDI への採譜。端末上で推論し、写真、動画、音声はアップロードされません。',
   },
   kicker: '52Hz AI Lab',
   title: 'AI ラボ',
@@ -628,7 +675,7 @@ const ja: LabUi = {
     deblur: { name: 'ブレ除去', desc: '手ぶれや被写体の動きでぼやけた写真をくっきりさせます。' },
     retouch: { name: '自動レタッチ', desc: 'レタッチャーのように、写真の色味とコントラストを自動で整えます。' },
     track: { name: '車両追跡', desc: '交差点カメラの映像から車をすべて見つけ、フレームをまたいで同じ番号を付け続けます。' },
-    music: { name: '音源分離と採譜', desc: '曲からボーカル、ドラム、ベース、その他の楽器を分離し、そのパートを MIDI の音符にします。' },
+    music: { name: '音源分離と採譜', desc: '曲からボーカル、ドラム、ベース、その他の楽器を分離し、そのパートを楽譜と MIDI にします。' },
   },
   poweredBy: 'モデル',
   open: '試す',
@@ -685,7 +732,7 @@ const ja: LabUi = {
     noCars: 'このフレームでは車が見つかりませんでした。',
   },
   music: {
-    lead: 'Intel DevCup 2022 で 3 位になった CyberAudio から：Open-Unmix で曲から 1 つのパートを分離し、Basic Pitch でそのパートを MIDI の音符にします。',
+    lead: 'Intel DevCup 2022 で 3 位になった CyberAudio から：Open-Unmix で曲から 1 つのパートを分離し、Basic Pitch でそのパートを音符にし、五線譜に組んで MIDI としても保存できます。',
     competition: 'コンペ',
     article: '技術記事',
     part: '分離するパート',
@@ -713,7 +760,7 @@ const ja: LabUi = {
     sample: 'The Basics「Time Poor」· 30 秒（CC BY 3.0）',
     credit: 'サンプル曲：The Basics「Time Poor」の 30 秒抜粋、Wikimedia Commons より',
     again: 'もう一度分離',
-    transcribe: 'MIDI に変換',
+    transcribe: '楽譜にする',
     drums: 'ドラムには書き取る音高がないため、採譜できません。',
     decoding: '曲を読み込み中…',
     separating: '分離中… {n} / {t}',
@@ -729,6 +776,17 @@ const ja: LabUi = {
     notes: '{t} 秒で {n} 個の音符が見つかりました。',
     noNotes: 'このパートでは音符が見つかりませんでした。',
     save: 'ダウンロード',
+    score: '楽譜',
+    scoreInfo: '♩ = {bpm} · {key} · 4/4 拍子',
+    keyMajor: '{k} メジャー',
+    keyMinor: '{k} マイナー',
+    scoreNote: 'テンポ、拍、調は曲から自動で推定し、リズムは 16 分音符単位に丸めています。耳で確かめながら直す下書きとしてお使いください。小節をクリックするとそこから再生します。',
+    laying: '楽譜を組んでいます…',
+    scoreFailed: '楽譜を描画できませんでした。MIDI ファイルはダウンロードできます。',
+    view: '表示',
+    wave: '波形',
+    half: 'テンポを半分に',
+    double: 'テンポを 2 倍に',
   },
   models: {
     'hwmnet-lol': 'HWMNet は私が開発した低照度画像補正ネットワークです（ICIP 2022、LOL データセットで学習）。',

@@ -705,6 +705,23 @@ const jsonLd = {
               <div class="stage__preview">
                 <canvas data-music-canvas></canvas>
               </div>
+              <div class="music__score" data-music-score hidden>
+                <div class="music__sheet" data-music-sheet-box>
+                  <div data-music-sheet></div>
+                  <span class="music__mark" data-music-mark hidden></span>
+                </div>
+                <div class="music__score-bar">
+                  <span class="music__score-info" data-music-score-info></span>
+                  <span class="music__tempo">
+                    <button type="button" data-music-tempo="0.5" title={t.music.half} aria-label={t.music.half}>½×</button>
+                    <button type="button" data-music-tempo="2" title={t.music.double} aria-label={t.music.double}>2×</button>
+                  </span>
+                </div>
+              </div>
+              <div class="music__views" role="tablist" aria-label={t.music.view} data-music-views hidden>
+                <button type="button" role="tab" data-music-view="wave" aria-selected="true"><Icon name="lucide:audio-waveform" />{t.music.wave}</button>
+                <button type="button" role="tab" data-music-view="score" aria-selected="false"><Icon name="lucide:music" />{t.music.score}</button>
+              </div>
               <div class="stage__hud" aria-hidden="true">
                 <span class="spinner"></span>
                 <span data-music-hud></span>
@@ -735,9 +752,10 @@ const jsonLd = {
                 }
               </div>
             </fieldset>
+            <p class="music__score-note" data-music-score-note hidden>{t.music.scoreNote}</p>
             <p class="music__saves" data-music-saves hidden>
               {
-                (['stem', 'rest', 'midi'] as const).map((k) => (
+                (['stem', 'rest', 'midi', 'xml'] as const).map((k) => (
                   <button class="btn btn--sm" type="button" data-music-save={k} hidden>
                     <Icon name="lucide:download" />
                     <span data-music-save-name></span>
@@ -1366,6 +1384,15 @@ const jsonLd = {
   }
   .lab__chips .lab__how-tip li {
     display: list-item;
+  }
+  /* On a phone the chip can wrap to the middle of a row, so the notes hang from the row's left edge instead. */
+  @media (max-width: 600px) {
+    .lab__chips {
+      position: relative;
+    }
+    .lab__how {
+      position: static;
+    }
   }
   .lab__chips {
     display: flex;
@@ -2145,6 +2172,33 @@ const jsonLd = {
   .stage--music .stage__preview canvas {
     cursor: pointer;
   }
+  /* In light mode every stage is light too (the music canvas reads the theme for its own colours,
+     music-ui.ts). */
+  :global(:root:not([data-theme='dark'])) .stage {
+    background:
+      radial-gradient(circle at 50% 45%, rgb(214 158 46 / 0.1), transparent 55%),
+      var(--bg-elev);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  :global(:root:not([data-theme='dark'])) .stage .stage__empty {
+    background-image: radial-gradient(rgb(12 18 34 / 0.1) 1px, transparent 1px);
+  }
+  :global(:root:not([data-theme='dark'])) .stage .stage__orb {
+    background: radial-gradient(circle, rgb(214 158 46 / 0.22), rgb(214 158 46 / 0.04) 70%);
+    color: var(--gold);
+  }
+  :global(:root:not([data-theme='dark'])) .stage .stage__hud {
+    background: linear-gradient(transparent, rgb(255 255 255 / 0.85));
+    color: var(--text);
+    text-shadow: none;
+  }
+  :global(:root:not([data-theme='dark'])) .stage .spinner {
+    border-color: rgb(12 18 34 / 0.15);
+    border-top-color: var(--gold);
+  }
+  :global(:root:not([data-theme='dark'])) .stage .stage__bar {
+    background: rgb(12 18 34 / 0.1);
+  }
   .music__listen {
     width: min(100%, calc(66svh * 1.78));
     margin: 0.25rem auto 0;
@@ -2166,6 +2220,132 @@ const jsonLd = {
     justify-content: center;
     gap: 0.5rem;
     margin: 0;
+  }
+  /* Sheet music: a second view of the stage (waveforms or score), switched at its top right. The
+     score is paper in both themes, as printed music is, and the bar being played is lit up. */
+  .music__views {
+    position: absolute;
+    z-index: 3;
+    top: 0.6rem;
+    right: 0.6rem;
+    display: inline-flex;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
+    box-shadow: var(--shadow-sm);
+    backdrop-filter: blur(6px);
+  }
+  .music__views[hidden] {
+    display: none;
+  }
+  .music__views button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.3rem 0.7rem;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .music__views button :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+  .music__views button[aria-selected='true'] {
+    background: var(--accent);
+    color: var(--accent-contrast);
+  }
+  .music__score {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: #fffdf7;
+    color: #1d1d1f;
+  }
+  .music__score[hidden] {
+    display: none;
+  }
+  .music__sheet {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    padding: 2.6rem 0 0.5rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    cursor: pointer;
+  }
+  .music__sheet > div {
+    position: relative;
+  }
+  .music__sheet :global(svg) {
+    display: block;
+  }
+  .music__mark {
+    position: absolute;
+    border-radius: 6px;
+    background: rgb(255 184 48 / 0.24);
+    box-shadow: inset 0 0 0 1px rgb(214 140 0 / 0.45);
+    pointer-events: none;
+    transition:
+      left 0.12s,
+      top 0.12s,
+      width 0.12s;
+  }
+  .music__mark[hidden] {
+    display: none;
+  }
+  .music__score-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.45rem 0.75rem;
+    border-top: 1px solid rgb(29 29 31 / 0.1);
+    background: #f6f2e8;
+    color: #4a4a52;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .music__tempo {
+    display: inline-flex;
+    gap: 0.3rem;
+    margin-left: auto;
+  }
+  .music__tempo button {
+    min-width: 2.4rem;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid rgb(29 29 31 / 0.18);
+    border-radius: 999px;
+    background: #fffdf7;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .music__tempo button:hover:not(:disabled) {
+    border-color: rgb(29 29 31 / 0.45);
+  }
+  .music__tempo button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .music__score-note {
+    width: min(100%, calc(66svh * 1.78));
+    margin: 0 auto;
+    color: var(--muted);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    text-align: center;
+  }
+  .music__score-note[hidden] {
+    display: none;
   }
   .music__credit {
     margin: 0.4rem 0 0;
