@@ -11,6 +11,8 @@ import { personalUi } from '@/i18n/personal';
 import { ACHIEVEMENTS, SCOPES } from '@/lib/passport';
 import { statsEnabled } from '@/lib/passport-stats';
 import Medal from '@/components/personal/Medal.astro';
+import { seoUi } from '@/i18n/seo';
+import { graph, personalTrail, webPage } from '@/lib/seo';
 
 interface Props {
   lang: Locale;
@@ -19,6 +21,8 @@ const { lang } = Astro.props;
 const p = personalUi[lang];
 const pp = p.passport;
 const c = p.chapters.secrets;
+const seo = seoUi[lang].achievements;
+const jsonLd = graph(webPage(lang, '/personal/achievements/', 'WebPage', seo.title, seo.description), personalTrail(lang, [c.name, '/personal/achievements/']));
 const st = pp.stats;
 // Localised rate phrases for the script; "{pct}" / "{t}" are filled in at runtime.
 const rateText = JSON.stringify({
@@ -35,7 +39,7 @@ const rateText = JSON.stringify({
 });
 ---
 
-<PersonalLayout {lang} path="/personal/achievements/" title={c.name} description={c.blurb} overlay={false}>
+<PersonalLayout {lang} path="/personal/achievements/" title={seo.title} description={seo.description} {jsonLd} overlay={false}>
   <section class="pass pw-page pw-sea" data-rate-text={rateText} aria-labelledby="pass-title" data-passport data-progress={pp.progress('{n}', ACHIEVEMENTS.length)} data-unlocked-on={pp.unlockedOn}>
     <div class="container pass__inner">
       <header class="pass__head pw-head">

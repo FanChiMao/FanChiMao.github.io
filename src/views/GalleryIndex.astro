@@ -6,6 +6,11 @@ import AerialTheater from '@/components/personal/AerialTheater.astro';
 import { ui, type Locale } from '@/i18n/ui';
 import { personalUi } from '@/i18n/personal';
 import { albumCategories } from '@/content.config';
+import { getImage } from 'astro:assets';
+import { seoUi } from '@/i18n/seo';
+import { abs, graph, pageUrl, personalTrail, personRef, webPage } from '@/lib/seo';
+import { asset } from '@/lib/assets';
+import { clipUrl, isMedia, photoUrl } from '@/lib/media';
 
 interface Props {
   lang: Locale;
@@ -21,10 +26,46 @@ const flights = (await getCollection('aerials', ({ data }) => import.meta.env.DE
 );
 // Only offer categories that actually have albums (the drone films count for "drone").
 // Drone first: the aerial films open the page, so their filter comes right after "All".
+const s = seoUi[lang].gallery;
+const photoCount = albums.reduce((n, a) => n + a.data.photos.length, 0);
+const published = flights.filter((f) => !f.data.draft);
+const description = s.description(photoCount, published.length);
+const pickText = (v: string | Record<Locale, string> | undefined) => (typeof v === 'string' ? v : v?.[lang]);
+// Drone films as VideoObjects (Google needs a thumbnail and an upload date: films without a date are left out).
+const videos = await Promise.all(
+  published
+    .filter((f) => f.data.date)
+    .map(async ({ data: f }) => {
+      const thumb = f.poster && isMedia(f.poster)
+        ? photoUrl(f.poster, 1200)
+        : f.poster
+          ? abs((await getImage({ src: asset(f.poster), width: 1200, format: 'jpg' })).src)
+          : f.video.type === 'youtube'
+            ? `https://i.ytimg.com/vi/${f.video.id}/hqdefault.jpg`
+            : undefined;
+      return {
+        '@type': 'VideoObject',
+        name: pickText(f.title),
+        description: [pickText(f.title), pickText(f.place), pickText(f.story)].filter(Boolean).join(' · '),
+        uploadDate: f.date,
+        ...(thumb ? { thumbnailUrl: thumb } : {}),
+        ...(f.video.type === 'clip' ? { contentUrl: clipUrl(f.video.src) } : { embedUrl: `https://www.youtube.com/embed/${f.video.id}` }),
+        ...(f.place ? { locationCreated: { '@type': 'Place', name: pickText(f.place) } } : {}),
+        creator: personRef,
+      };
+    }),
+);
+const jsonLd = graph(
+  webPage(lang, path, 'CollectionPage', s.title, description, {
+    hasPart: albums.map((a) => ({ '@type': 'ImageGallery', name: a.data.title[lang], url: pageUrl(lang, `/personal/gallery/${a.id}/`) })),
+    ...(videos.length ? { video: videos } : {}),
+  }),
+  personalTrail(lang, [p.chapters.gallery.name, path]),
+);
 const used = [...albumCategories].sort((x, y) => Number(y === 'drone') - Number(x === 'drone')).filter((c) => albums.some((a) => a.data.categories.includes(c)) || (c === 'drone' && flights.length > 0));
 ---
 
-<PersonalLayout {lang} {path} title={p.chapters.gallery.name} description={t.gallery.subtitle} overlay={false}>
+<PersonalLayout {lang} {path} title={s.title} {description} {jsonLd} overlay={false}>
   <div class="gallery-page pw-page pw-sea">
     <header class="container gallery-head pw-head">
       <p class="pw-kicker" data-reveal>{p.chapters.gallery.kind}</p>

@@ -21,8 +21,10 @@ interface Props {
   /** Nav floats over a dark full-bleed hero. */
   overlay?: boolean;
   noindex?: boolean;
+  /** schema.org JSON-LD for this page (lib/seo.ts `graph`). */
+  jsonLd?: string;
 }
-const { lang, path, title, description, overlay = true, noindex = false } = Astro.props;
+const { lang, path, title, description, overlay = true, noindex = false, jsonLd } = Astro.props;
 const p = personalUi[lang];
 // Which part of the personal world this is, for the Explorer stamp ("home", "gallery", "journey"...).
 const chapter = path.replace(/^\/personal\/?/, '').split('/')[0] || 'home';
@@ -40,6 +42,7 @@ const passportStrings = JSON.stringify({
   <Fragment slot="head">
     <!-- Client-side navigation between personal pages, so the background music never stops (lib/router.ts). -->
     <ClientRouter />
+    {jsonLd && <script type="application/ld+json" is:inline set:html={jsonLd} />}
     <slot name="head" />
   </Fragment>
   <Nav {lang} {path} world="personal" {overlay} />

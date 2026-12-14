@@ -6,6 +6,8 @@ import PersonalLayout from '@/layouts/PersonalLayout.astro';
 import { localeMeta, localePath, ui, type Locale } from '@/i18n/ui';
 import { personalUi } from '@/i18n/personal';
 import { asset } from '@/lib/assets';
+import { seoUi } from '@/i18n/seo';
+import { abs, graph, personalTrail, personRef, webPage } from '@/lib/seo';
 
 interface Props {
   lang: Locale;
@@ -40,9 +42,30 @@ const photos = await Promise.all(
 );
 const others = (await getCollection('albums', ({ data: d, id: other }) => !d.draft && other !== id)).sort((a, b) => a.data.order - b.data.order);
 const vt = `album-${id.replace(/_/g, '-')}`;
+const s = seoUi[lang].album;
+const cameras = [...new Set(data.photos.map((ph) => ph.exif?.camera).filter(Boolean))].join(', ');
+const seoTitle = s.title(title);
+const description = s.description(title, data.photos.length, cameras);
+const jsonLd = graph(
+  webPage(lang, path, 'ImageGallery', seoTitle, description, {
+    image: photos.map((ph) => ({
+      '@type': 'ImageObject',
+      contentUrl: abs(ph.full),
+      width: ph.w,
+      height: ph.h,
+      ...(ph.heading ? { name: ph.heading } : {}),
+      ...(ph.body.length ? { caption: ph.body.join(' ') } : {}),
+      ...(ph.taken ? { dateCreated: ph.taken } : {}),
+      creator: personRef,
+      creditText: 'Chi-Mao (Jonathan) Fan',
+      copyrightNotice: '© Chi-Mao (Jonathan) Fan',
+    })),
+  }),
+  personalTrail(lang, [p.chapters.gallery.name, '/personal/gallery/'], [title, path]),
+);
 ---
 
-<PersonalLayout {lang} {path} {title} description={`${data.emoji} ${title} — ${t.gallery.photos(data.photos.length)}`}>
+<PersonalLayout {lang} {path} title={seoTitle} {description} {jsonLd}>
   <div class="album-page">
     <header class="album-hero">
       <Image src={asset(data.cover)} alt="" widths={[960, 1600, 2400]} sizes="100vw" quality={70} loading="eager" style={`view-transition-name: ${vt}`} />

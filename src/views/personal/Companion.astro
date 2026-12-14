@@ -16,6 +16,9 @@ import { localeMeta, type Locale } from '@/i18n/ui';
 import { personalUi } from '@/i18n/personal';
 import { ajieProfile } from '@/data/ajie';
 import { statsEnabled } from '@/lib/passport-stats';
+import { seoUi } from '@/i18n/seo';
+import { graph, personalTrail, personRef, plain, webPage } from '@/lib/seo';
+import { isMedia, photoUrl } from '@/lib/media';
 
 interface Props {
   lang: Locale;
@@ -125,9 +128,46 @@ for (const i of byDate) {
   if (last?.ym === ym) last.items.push(i);
   else tlMonths.push({ ym, label: monthFmt.format(utc(`${ym}-01`)), items: [i] });
 }
+const seo = seoUi[lang].ajie;
+// The page title is the diary's name, as on Instagram ("桔事簿 · 橘貓生活紀錄").
+const seoTitle = pick(ajieProfile.archive) ?? seo.title;
+const seoDescription = seo.description(posts.length);
+/** A post's picture for search: its cover, else its first photo or clip poster (only those in R2 have a stable URL). */
+const postImage = (d: (typeof posts)[number]['data']) => {
+  const first = d.media.find((m) => m.type === 'image' || (m.type === 'video' && m.poster));
+  const src = d.cover?.src ?? (first?.type === 'image' ? first.src : first?.type === 'video' ? first.poster : undefined);
+  return src && isMedia(src) ? photoUrl(src, 1200) : undefined;
+};
+const jsonLd = graph(
+  webPage(lang, '/personal/ajie/', 'CollectionPage', seoTitle, seoDescription, {
+    about: { '@type': 'Thing', name: c.name, description: seo.about, sameAs: ['https://www.instagram.com/ajie.archive/'] },
+    mainEntity: {
+      '@type': 'ItemList',
+      numberOfItems: posts.length,
+      itemListElement: posts.map((post, i) => {
+        const text = plain(pick(post.data.caption) ?? '');
+        const image = postImage(post.data);
+        return {
+          '@type': 'ListItem',
+          position: i + 1,
+          item: {
+            '@type': 'SocialMediaPosting',
+            headline: pick(post.data.title) ?? text.slice(0, 60),
+            datePublished: post.data.date,
+            articleBody: text,
+            ...(image ? { image } : {}),
+            ...(post.data.location ? { contentLocation: { '@type': 'Place', name: pick(post.data.location) } } : {}),
+            author: personRef,
+          },
+        };
+      }),
+    },
+  }),
+  personalTrail(lang, [c.name, '/personal/ajie/']),
+);
 ---
 
-<PersonalLayout {lang} path="/personal/ajie/" title={c.name} description={c.blurb} overlay={false} noindex={posts.length === 0}>
+<PersonalLayout {lang} path="/personal/ajie/" title={seoTitle} description={seoDescription} {jsonLd} overlay={false} noindex={posts.length === 0}>
   <div class="ajie pw-page pw-sea" data-ajie data-ai-illustrations="show" data-view="grid">
     <script is:inline>
       try {

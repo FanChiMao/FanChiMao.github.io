@@ -11,6 +11,8 @@ import PersonalLayout from '@/layouts/PersonalLayout.astro';
 import PostMedia from '@/components/personal/PostMedia.astro';
 import { localeMeta, type Locale } from '@/i18n/ui';
 import { personalUi } from '@/i18n/personal';
+import { seoUi } from '@/i18n/seo';
+import { graph, personalTrail, personRef, plain, webPage } from '@/lib/seo';
 
 interface Props {
   lang: Locale;
@@ -43,9 +45,32 @@ const years = [...new Set(items.map((x) => x.data.date.slice(0, 4)))].map((y) =>
 // Filter chips: only the categories that have milestones, in the schema's order.
 const used = (Object.keys(ICON) as (keyof typeof ICON)[]).filter((k) => items.some((x) => x.data.category === k));
 const unplaced = items.filter((x) => !x.data.coords).length;
+const s = seoUi[lang].journey;
+const description = s.description(items.length);
+const jsonLd = graph(
+  webPage(lang, '/personal/journey/', 'CollectionPage', s.title, description, {
+    mainEntity: {
+      '@type': 'ItemList',
+      numberOfItems: items.length,
+      itemListElement: items.map((x, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        item: {
+          '@type': 'CreativeWork',
+          name: pick(x.data.title),
+          dateCreated: x.data.date,
+          description: plain(pick(x.data.story) ?? '').slice(0, 300),
+          ...(x.data.place ? { locationCreated: { '@type': 'Place', name: pick(x.data.place), ...(x.data.coords ? { geo: { '@type': 'GeoCoordinates', latitude: x.data.coords.lat, longitude: x.data.coords.lng } } : {}) } } : {}),
+          author: personRef,
+        },
+      })),
+    },
+  }),
+  personalTrail(lang, [c.name, '/personal/journey/']),
+);
 ---
 
-<PersonalLayout {lang} path="/personal/journey/" title={c.name} description={c.blurb} overlay={false} noindex={items.length === 0}>
+<PersonalLayout {lang} path="/personal/journey/" title={s.title} {description} {jsonLd} overlay={false} noindex={items.length === 0}>
   <div class="journey pw-page pw-sea" data-journey data-view="globe">
     <script is:inline>
       // Opens on the globe unless the timeline was picked in this browser.
