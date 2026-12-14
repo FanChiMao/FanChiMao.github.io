@@ -329,6 +329,43 @@ export function bpNotes(
   return events.map(([s, e, p, a]) => [frameTime(s), frameTime(e), p, a] as Note).sort((x, y) => x[0] - y[0] || x[2] - y[2]);
 }
 
+/**
+ * Tidies Basic Pitch's notes for reading and listening:
+ * - a note shorter than `shortSec` and fainter than `faint` is dropped (a blip of bleed or noise);
+ * - two notes of one pitch that touch (gap at most `gapSec`) are joined when either is shorter than
+ *   `shortSec`. bpNotes ends a note where the next onset of that pitch begins, so a held note the
+ *   onset map re-triggers comes out as a note plus a sliver; a real re-strike is rarely that brief.
+ */
+export function cleanNotes(notes: Note[], opts: { shortSec?: number; faint?: number; gapSec?: number } = {}): Note[] {
+  const short = opts.shortSec ?? 0.1;
+  const faint = opts.faint ?? 0.4;
+  const gap = opts.gapSec ?? 0.03;
+  const byPitch = new Map<number, Note[]>();
+  for (const n of notes) {
+    if (n[1] - n[0] < short && n[3] < faint) continue;
+    const list = byPitch.get(n[2]) ?? [];
+    list.push(n);
+    byPitch.set(n[2], list);
+  }
+  const out: Note[] = [];
+  for (const list of byPitch.values()) {
+    list.sort((x, y) => x[0] - y[0]);
+    let cur: Note = [...list[0]];
+    for (const n of list.slice(1)) {
+      const d1 = cur[1] - cur[0];
+      const d2 = n[1] - n[0];
+      if (n[0] - cur[1] <= gap && (d1 < short || d2 < short)) {
+        cur = [cur[0], Math.max(cur[1], n[1]), cur[2], (cur[3] * d1 + n[3] * d2) / (d1 + d2 || 1)];
+      } else {
+        out.push(cur);
+        cur = [...n];
+      }
+    }
+    out.push(cur);
+  }
+  return out.sort((x, y) => x[0] - y[0] || x[2] - y[2]);
+}
+
 // ---- MIDI: one track, 120 bpm, 480 ticks per beat (so 960 ticks a second).
 export function toMidi(notes: Note[], program = 0): Uint8Array<ArrayBuffer> {
   const TPS = 960;

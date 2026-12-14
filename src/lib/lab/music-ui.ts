@@ -10,7 +10,7 @@
  */
 import type { MusicMessage, MusicRequest } from './protocol';
 import type { Note } from './music-dsp';
-import { toMidi, toWav } from './music-dsp';
+import { cleanNotes, toMidi, toWav } from './music-dsp';
 import { timeAt, toScore, unitAt, type Score } from './music-score';
 import MusicWorker from './music.worker.ts?worker';
 import { begin, end, isMobile } from './guard';
@@ -22,7 +22,6 @@ export type MusicConfig = {
   /** Each part's Open-Unmix model. */
   stems: Record<Stem, string>;
   basicPitch: string;
-  sample: string;
   /** At most this many seconds of a song are used (less on phones). */
   maxSeconds: number;
   maxSecondsMobile: number;
@@ -49,7 +48,8 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
   const noteBtn = $<HTMLButtonElement>('[data-music-notes]');
   const fileInput = $<HTMLInputElement>('[data-music-file]');
   const drop = $<HTMLElement>('[data-music-drop]');
-  const sampleBtn = $<HTMLButtonElement>('[data-music-sample]');
+  /** One button per sample song, its file in data-music-sample. */
+  const sampleBtns = root.querySelectorAll<HTMLButtonElement>('[data-music-sample]');
   const player = $<HTMLElement>('[data-music-player]');
   const playBtn = $<HTMLButtonElement>('[data-music-play]');
   const seek = $<HTMLInputElement>('[data-music-seek]');
@@ -63,8 +63,8 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
   const mark = $<HTMLElement>('[data-music-mark]');
   const scoreInfo = $<HTMLElement>('[data-music-score-info]');
   const tempoBtns = root.querySelectorAll<HTMLButtonElement>('[data-music-tempo]');
+  const bpmInput = $<HTMLInputElement>('[data-music-bpm]');
   const views = $<HTMLElement>('[data-music-views]');
-  const scoreNote = $<HTMLElement>('[data-music-score-note]');
   const { signal } = opts;
   const t = cfg.text as Record<string, string> & MusicConfig['text'];
   const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
@@ -98,10 +98,16 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
   let stemOf: Stem | null = null; // the part `stem` and `rest` hold
   let notes: Note[] = [];
   let pick: Track = 'mix';
+  // The sample song plays and transcribes but its results are not offered for download.
+  let fromSampleSong = false;
   // The score: the song's onset envelope (from the worker), the notes on bars, and the engraver.
   let envelope: Float32Array | null = null;
   let score: Score | null = null;
   let tempoScale = 1;
+  // A tempo the user typed; while set, ½× and 2× change it instead of the estimate's scale.
+  let fixedBpm: number | undefined;
+  const BPM_MIN = 30;
+  const BPM_MAX = 300;
   let view: 'wave' | 'score' = 'wave';
   let busy = false;
   let job = 0;
@@ -341,7 +347,6 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     view = score ? v : 'wave';
     scoreBox.hidden = view !== 'score';
     views.hidden = !score;
-    scoreNote.hidden = !score;
     views.querySelectorAll<HTMLElement>('[data-music-view]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.musicView === view)));
     if (lay && view === 'score' && osmd && sheetBox.clientWidth !== laidWidth) engrave();
     markBar = -2;
@@ -358,10 +363,15 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
   const program = (stem: Stem) => (stem === 'bass' ? 33 : 0);
   const writeScore = async () => {
     if (!envelope || !notes.length || !stemOf) return;
-    score = toScore(notes, envelope, duration(), { title: name, part: t.parts[stemOf], program: program(stemOf), scale: tempoScale });
+    score = toScore(notes, envelope, duration(), { title: name, part: t.parts[stemOf], program: program(stemOf), scale: tempoScale, bpm: fixedBpm });
     const key = fill(score.key.minor ? t.keyMinor : t.keyMajor, { k: score.key.name });
     scoreInfo.textContent = fill(t.scoreInfo, { bpm: Math.round(score.grid.bpm), key });
-    tempoBtns.forEach((b) => (b.disabled = Number(b.dataset.musicTempo) * tempoScale > 2 || Number(b.dataset.musicTempo) * tempoScale < 0.5));
+    bpmInput.value = String(Math.round(score.grid.bpm));
+    bpmInput.disabled = false;
+    tempoBtns.forEach((b) => {
+      const f = Number(b.dataset.musicTempo);
+      b.disabled = fixedBpm ? fixedBpm * f > BPM_MAX || fixedBpm * f < BPM_MIN : f * tempoScale > 2 || f * tempoScale < 0.5;
+    });
     setView('score', false); // laid out below, once the new score is loaded
     if (!osmd) {
       const { OpenSheetMusicDisplay } = await import('opensheetmusicdisplay');
@@ -387,6 +397,8 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     score = null;
     envelope = null;
     tempoScale = 1;
+    fixedBpm = undefined;
+    bpmInput.value = '';
     boxes = [];
     laidWidth = 0;
     mark.hidden = true;
@@ -410,7 +422,9 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       'click',
       async () => {
         if (!score || busy) return;
-        tempoScale *= Number(btn.dataset.musicTempo);
+        const f = Number(btn.dataset.musicTempo);
+        if (fixedBpm) fixedBpm = Math.min(BPM_MAX, Math.max(BPM_MIN, Math.round(fixedBpm * f)));
+        else tempoScale *= f;
         try {
           await writeScore();
         } catch (err) {
@@ -419,6 +433,28 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       },
       { signal },
     ),
+  );
+
+  // A typed tempo rewrites the score at exactly that tempo; clearing the box goes back to the estimate.
+  bpmInput.addEventListener(
+    'change',
+    async () => {
+      if (!score || busy) return;
+      const raw = bpmInput.value.trim();
+      const v = Math.round(Number(raw));
+      if (raw && !(v >= BPM_MIN && v <= BPM_MAX)) {
+        bpmInput.value = String(Math.round(score.grid.bpm));
+        return;
+      }
+      fixedBpm = raw ? v : undefined;
+      tempoScale = 1;
+      try {
+        await writeScore();
+      } catch (err) {
+        fail(err);
+      }
+    },
+    { signal },
   );
 
   // ---- Playback: every version starts together, each through its own gain, so the listen
@@ -529,7 +565,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       const nameEl = el.querySelector<HTMLElement>('[data-music-save-name]');
       if (nameEl && stem) nameEl.textContent = what === 'stem' ? t.parts[stem] : what === 'rest' ? t.rest[stem] : what === 'midi' ? 'MIDI' : 'MusicXML';
     });
-    saves.hidden = !buffers.stem;
+    saves.hidden = !buffers.stem || fromSampleSong;
     const drums = (stemOf ?? chosenStem()) === 'drums';
     noteBtn.hidden = !buffers.stem;
     noteBtn.disabled = busy || drums || !buffers.stem;
@@ -547,7 +583,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     'click',
     (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-music-save]');
-      if (!el || !stemOf) return;
+      if (!el || !stemOf || fromSampleSong) return;
       const what = el.dataset.musicSave as 'stem' | 'rest' | 'midi' | 'xml';
       if (what === 'midi') return download(toMidi(notes, program(stemOf)), `${name}_${stemOf}.mid`, 'audio/midi');
       if (what === 'xml') return score && download(new TextEncoder().encode(score.xml) as Uint8Array<ArrayBuffer>, `${name}_${stemOf}.musicxml`, 'application/vnd.recordare.musicxml+xml');
@@ -590,10 +626,11 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     opts.onBusy(on);
     runBtn.disabled = on || !buffers.mix;
     fileInput.disabled = on;
-    sampleBtn.disabled = on;
+    sampleBtns.forEach((b) => (b.disabled = on));
     root.querySelectorAll<HTMLInputElement>('[data-music-stem]').forEach((r) => (r.disabled = on));
     drop.classList.toggle('is-disabled', on);
     if (on) tempoBtns.forEach((b) => (b.disabled = true));
+    if (on) bpmInput.disabled = true;
     if (on) begin('music');
     else end();
     showResults();
@@ -698,7 +735,8 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       const res = await ask({ type: 'transcribe', id: mine, model: basicPitch, audio: mono, mix }, [mono.buffer, mix.buffer]);
       if (res.type === 'error') throw Object.assign(new Error(res.message), { memory: res.memory });
       if (res.type !== 'notes') return;
-      notes = res.notes;
+      // Faint blips dropped and split held notes joined: the roll, synth, MIDI and score all use these.
+      notes = cleanNotes(res.notes);
       clearScore();
       if (!notes.length) {
         say(t.noNotes);
@@ -740,13 +778,15 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     runLabel.textContent = t.run[chosenStem()] ?? '';
   };
   let picking = 0;
-  const choose = async (file: Blob, fileName: string, fromSample: boolean) => {
+  /** `sample`: the sample song's URL when one was picked, else null. */
+  const choose = async (file: Blob, fileName: string, sample: string | null) => {
     if (busy) return;
     const mine = ++picking;
     resetResults();
     player.hidden = true;
     showResults();
-    sampleBtn.setAttribute('aria-pressed', String(fromSample));
+    sampleBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.musicSample === sample)));
+    fromSampleSong = sample !== null;
     setState('busy');
     showHud(t.decoding, null);
     say('');
@@ -776,24 +816,27 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     }
   };
 
-  sampleBtn.addEventListener(
-    'click',
-    async () => {
-      if (busy) return;
-      try {
-        const blob = await (await fetch(cfg.sample)).blob();
-        await choose(blob, cfg.sample.split('/').pop()!, true);
-      } catch {
-        say(t.notAudio, 'error');
-      }
-    },
-    { signal },
+  sampleBtns.forEach((btn) =>
+    btn.addEventListener(
+      'click',
+      async () => {
+        if (busy) return;
+        const url = btn.dataset.musicSample!;
+        try {
+          const blob = await (await fetch(url)).blob();
+          await choose(blob, url.split('/').pop()!, url);
+        } catch {
+          say(t.notAudio, 'error');
+        }
+      },
+      { signal },
+    ),
   );
   fileInput.addEventListener(
     'change',
     () => {
       const f = fileInput.files?.[0];
-      if (f) void choose(f, f.name, false);
+      if (f) void choose(f, f.name, null);
     },
     { signal },
   );
@@ -812,7 +855,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       e.preventDefault();
       drop.classList.remove('is-over');
       const f = e.dataTransfer?.files[0];
-      if (f && !busy) void choose(f, f.name, false);
+      if (f && !busy) void choose(f, f.name, null);
     },
     { signal },
   );

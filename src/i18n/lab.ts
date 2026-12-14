@@ -16,6 +16,7 @@ export type ModelId = 'hwmnet-lol' | 'cmfnet-dehaze' | 'cmfnet-deraindrop' | 'sr
   | 'thesis-retouch';
 
 export type MusicStem = 'vocals' | 'drums' | 'bass' | 'other';
+export type MusicSample = 'daoxiang' | 'shape';
 
 interface LabUi {
   meta: { title: string; description: string };
@@ -25,6 +26,10 @@ interface LabUi {
   tools: Record<ToolKey, { name: string; desc: string }>;
   poweredBy: string;
   open: string;
+  /** The showcase: its arrows and the index of every tool. */
+  prevTool: string;
+  nextTool: string;
+  toolIndex: string;
   before: string;
   /** Shared workspace controls. */
   work: {
@@ -90,7 +95,8 @@ interface LabUi {
     song: string;
     pick: string;
     drop: string;
-    sample: string;
+    /** Captions of the sample songs, by id (AiLab.astro lists the files). */
+    samples: Record<MusicSample, string>;
     credit: string;
     again: string;
     transcribe: string;
@@ -115,11 +121,13 @@ interface LabUi {
     scoreInfo: string;
     keyMajor: string;
     keyMinor: string;
-    scoreNote: string;
     laying: string;
     scoreFailed: string;
     half: string;
     double: string;
+    /** The tempo box beside ½× and 2×. */
+    bpm: string;
+    bpmHint: string;
     /** The stage's two views: waveforms (and piano roll), or the score. */
     view: string;
     wave: string;
@@ -166,6 +174,9 @@ const en: LabUi = {
   },
   poweredBy: 'Model',
   open: 'Try it',
+  prevTool: 'Previous tool',
+  nextTool: 'Next tool',
+  toolIndex: 'All tools',
   before: 'Input',
   work: {
     tools: 'Tools',
@@ -244,8 +255,8 @@ const en: LabUi = {
     song: 'Song',
     pick: 'Choose a song',
     drop: 'or drop one here',
-    sample: 'The Basics, “Time Poor” · 30 s (CC BY 3.0)',
-    credit: 'Sample: a 30 s excerpt of “Time Poor” by The Basics, from Wikimedia Commons',
+    samples: { daoxiang: 'Jay Chou, “Dao Xiang” (稻香) · 30 s excerpt', shape: 'Ed Sheeran, “Shape of You” · 30 s excerpt' },
+    credit: 'Samples: 30 s excerpts of “Dao Xiang” by Jay Chou (© JVR Music) and “Shape of You” by Ed Sheeran (© Asylum Records UK), used only to demonstrate this research; their results cannot be downloaded.',
     again: 'Separate again',
     transcribe: 'Transcribe',
     drums: 'Drums have no pitch to write down, so they cannot be transcribed.',
@@ -267,13 +278,14 @@ const en: LabUi = {
     scoreInfo: '♩ = {bpm} · {key} · 4/4',
     keyMajor: '{k} major',
     keyMinor: '{k} minor',
-    scoreNote: 'Tempo, beats and key are estimated from the song and rhythms are rounded to sixteenth notes, so read it as a draft to check by ear. Click a bar to play from there.',
     laying: 'Writing the score…',
     scoreFailed: 'The sheet music could not be drawn; the MIDI file can still be downloaded.',
     view: 'View',
     wave: 'Waveforms',
     half: 'Half the tempo',
     double: 'Double the tempo',
+    bpm: 'Tempo (BPM)',
+    bpmHint: 'Know the tempo? Type it to write the score at that BPM; clear the box to estimate it again.',
   },
   models: {
     'hwmnet-lol': 'HWMNet, my low-light enhancement network (ICIP 2022), trained on the LOL dataset.',
@@ -337,6 +349,9 @@ const zhTw: LabUi = {
   },
   poweredBy: '模型',
   open: '試用',
+  prevTool: '上一個工具',
+  nextTool: '下一個工具',
+  toolIndex: '所有工具',
   before: '原圖',
   work: {
     tools: '工具',
@@ -415,8 +430,8 @@ const zhTw: LabUi = {
     song: '歌曲',
     pick: '選擇歌曲',
     drop: '或把音檔拖曳到這裡',
-    sample: 'The Basics《Time Poor》· 30 秒（CC BY 3.0）',
-    credit: '範例歌曲：The Basics《Time Poor》節錄 30 秒，來自 Wikimedia Commons',
+    samples: { daoxiang: '周杰倫〈稻香〉· 節錄 30 秒', shape: 'Ed Sheeran〈Shape of You〉· 節錄 30 秒' },
+    credit: '範例歌曲：周杰倫〈稻香〉（© 杰威爾音樂）與 Ed Sheeran〈Shape of You〉（© Asylum Records UK）各節錄 30 秒，僅供學術研究與技術展示，結果不提供下載。',
     again: '再分離一次',
     transcribe: '轉成樂譜',
     drums: '鼓沒有音高可以記譜，所以無法轉譜。',
@@ -438,13 +453,14 @@ const zhTw: LabUi = {
     scoreInfo: '♩ = {bpm} · {key} · 4/4 拍',
     keyMajor: '{k} 大調',
     keyMinor: '{k} 小調',
-    scoreNote: '速度、拍點與調號都是從歌曲自動估計的，節奏也簡化成十六分音符，請當成草稿，邊聽邊對照。點一下小節就會從那裡播放。',
     laying: '排版樂譜中…',
     scoreFailed: '樂譜無法排版，MIDI 檔仍可下載。',
     view: '檢視',
     wave: '波形',
     half: '速度減半',
     double: '速度加倍',
+    bpm: '速度（BPM）',
+    bpmHint: '知道歌曲速度的話可以直接輸入，樂譜會照這個 BPM 重寫；清空就回到自動估計。',
   },
   models: {
     'hwmnet-lol': 'HWMNet 是我的低光影像增強網路（ICIP 2022），以 LOL 資料集訓練。',
@@ -508,6 +524,9 @@ const zhCn: LabUi = {
   },
   poweredBy: '模型',
   open: '试用',
+  prevTool: '上一个工具',
+  nextTool: '下一个工具',
+  toolIndex: '所有工具',
   before: '原图',
   work: {
     tools: '工具',
@@ -586,8 +605,8 @@ const zhCn: LabUi = {
     song: '歌曲',
     pick: '选择歌曲',
     drop: '或把音频文件拖到这里',
-    sample: 'The Basics《Time Poor》· 30 秒（CC BY 3.0）',
-    credit: '示例歌曲：The Basics《Time Poor》节选 30 秒，来自 Wikimedia Commons',
+    samples: { daoxiang: '周杰伦《稻香》· 节选 30 秒', shape: 'Ed Sheeran《Shape of You》· 节选 30 秒' },
+    credit: '示例歌曲：周杰伦《稻香》（© 杰威尔音乐）与 Ed Sheeran《Shape of You》（© Asylum Records UK）各节选 30 秒，仅供学术研究与技术展示，结果不提供下载。',
     again: '再分离一次',
     transcribe: '转成乐谱',
     drums: '鼓没有音高可以记谱，所以无法转谱。',
@@ -609,13 +628,14 @@ const zhCn: LabUi = {
     scoreInfo: '♩ = {bpm} · {key} · 4/4 拍',
     keyMajor: '{k} 大调',
     keyMinor: '{k} 小调',
-    scoreNote: '速度、拍点与调号都是从歌曲自动估计的，节奏也简化成十六分音符，请当作草稿，边听边对照。点一下小节就会从那里播放。',
     laying: '排版乐谱中…',
     scoreFailed: '乐谱无法排版，MIDI 文件仍可下载。',
     view: '视图',
     wave: '波形',
     half: '速度减半',
     double: '速度加倍',
+    bpm: '速度（BPM）',
+    bpmHint: '知道歌曲速度的话可以直接输入，乐谱会按这个 BPM 重写；清空就回到自动估计。',
   },
   models: {
     'hwmnet-lol': 'HWMNet 是我的低光图像增强网络（ICIP 2022），以 LOL 数据集训练。',
@@ -679,6 +699,9 @@ const ja: LabUi = {
   },
   poweredBy: 'モデル',
   open: '試す',
+  prevTool: '前のツール',
+  nextTool: '次のツール',
+  toolIndex: 'すべてのツール',
   before: '元画像',
   work: {
     tools: 'ツール',
@@ -757,8 +780,8 @@ const ja: LabUi = {
     song: '曲',
     pick: '曲を選ぶ',
     drop: 'またはここにドロップ',
-    sample: 'The Basics「Time Poor」· 30 秒（CC BY 3.0）',
-    credit: 'サンプル曲：The Basics「Time Poor」の 30 秒抜粋、Wikimedia Commons より',
+    samples: { daoxiang: 'ジェイ・チョウ「稲香」· 30 秒抜粋', shape: 'エド・シーラン「Shape of You」· 30 秒抜粋' },
+    credit: 'サンプル曲：ジェイ・チョウ「稲香」（© JVR Music）とエド・シーラン「Shape of You」（© Asylum Records UK）の各 30 秒抜粋。研究の技術デモ専用で、結果はダウンロードできません。',
     again: 'もう一度分離',
     transcribe: '楽譜にする',
     drums: 'ドラムには書き取る音高がないため、採譜できません。',
@@ -780,13 +803,14 @@ const ja: LabUi = {
     scoreInfo: '♩ = {bpm} · {key} · 4/4 拍子',
     keyMajor: '{k} メジャー',
     keyMinor: '{k} マイナー',
-    scoreNote: 'テンポ、拍、調は曲から自動で推定し、リズムは 16 分音符単位に丸めています。耳で確かめながら直す下書きとしてお使いください。小節をクリックするとそこから再生します。',
     laying: '楽譜を組んでいます…',
     scoreFailed: '楽譜を描画できませんでした。MIDI ファイルはダウンロードできます。',
     view: '表示',
     wave: '波形',
     half: 'テンポを半分に',
     double: 'テンポを 2 倍に',
+    bpm: 'テンポ（BPM）',
+    bpmHint: 'テンポが分かっていれば入力すると、その BPM で楽譜を書き直します。空にすると自動推定に戻ります。',
   },
   models: {
     'hwmnet-lol': 'HWMNet は私が開発した低照度画像補正ネットワークです（ICIP 2022、LOL データセットで学習）。',

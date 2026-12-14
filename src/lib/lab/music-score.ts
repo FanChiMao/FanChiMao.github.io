@@ -72,8 +72,10 @@ const at = (env: Float32Array, x: number) => {
 };
 
 /** A steady beat for the whole song: period (frames) from the autocorrelation with a log-normal
- * prior around 120 bpm, then period and phase together from a comb over the envelope. */
-function steadyBeat(env: Float32Array) {
+ * prior around 120 bpm, then period and phase together from a comb over the envelope. With a
+ * `period` given (a tempo the user typed), only the phase is searched. */
+function steadyBeat(env: Float32Array, period?: number) {
+  if (period) return { period, phase: combPhase(env, period, period).phase };
   const minLag = Math.floor((60 * ENV_FPS) / 200);
   const maxLag = Math.ceil((60 * ENV_FPS) / 55);
   const score = new Float64Array(maxLag + 2);
@@ -90,9 +92,14 @@ function steadyBeat(env: Float32Array) {
   const c = score[best + 1] ?? 0;
   const d = a - 2 * b + c;
   const p0 = best + (d < 0 ? (0.5 * (a - c)) / d : 0);
-  let out = { period: p0, phase: 0 };
+  return combPhase(env, p0 * 0.97, p0 * 1.03);
+}
+
+/** The period (between lo and hi frames) and phase whose comb of beats sits on the most onset. */
+function combPhase(env: Float32Array, lo: number, hi: number) {
+  let out = { period: lo, phase: 0 };
   let bestS = -1;
-  for (let p = p0 * 0.97; p <= p0 * 1.03; p += 0.02) {
+  for (let p = lo; p <= hi; p += 0.02) {
     for (let ph = 0; ph < p; ph += 0.25) {
       let s = 0;
       let n = 0;
@@ -111,9 +118,9 @@ function steadyBeat(env: Float32Array) {
  * little towards its strongest nearby onset, and those moves are smoothed over a couple of bars,
  * so a played tempo can drift without one loud off-beat pulling a single beat away.
  */
-export function trackBeats(env: Float32Array): { beats: number[]; bpm: number } {
-  if (env.length < ENV_FPS * 2) return { beats: [], bpm: 120 };
-  const { period, phase } = steadyBeat(env);
+export function trackBeats(env: Float32Array, bpm?: number): { beats: number[]; bpm: number } {
+  if (env.length < ENV_FPS * 2) return { beats: [], bpm: bpm ?? 120 };
+  const { period, phase } = steadyBeat(env, bpm ? (60 * ENV_FPS) / bpm : undefined);
   const reach = 0.12 * period;
   const raw: number[] = [];
   for (let x = phase; x < env.length; x += period) {
@@ -181,12 +188,15 @@ export function timeAt(g: Grid, unit: number) {
 /**
  * Beats for the song, falling back to a steady 120 bpm from 0 s when it has no pulse to find.
  * `scale` 2 or 0.5 doubles or halves the tempo found (the usual mistake of a beat tracker).
+ * `fixedBpm`, when given, is the tempo to write at: only where the beats fall is still found.
  */
-export function makeGrid(env: Float32Array, notes: Note[], seconds: number, scale = 1): Grid {
-  let { beats, bpm } = trackBeats(env);
+export function makeGrid(env: Float32Array, notes: Note[], seconds: number, scale = 1, fixedBpm?: number): Grid {
+  let { beats, bpm } = trackBeats(env, fixedBpm);
+  if (fixedBpm) scale = 1;
   if (beats.length < 8) {
-    bpm = 120;
-    beats = Array.from({ length: Math.ceil(seconds / 0.5) + 2 }, (_, i) => i * 0.5);
+    bpm = fixedBpm ?? 120;
+    const step = 60 / bpm;
+    beats = Array.from({ length: Math.ceil(seconds / step) + 2 }, (_, i) => i * step);
   }
   const strength = (sec: number) => at(env, (sec * ENV_RATE - ENV_N / 2) / ENV_HOP);
   for (let s = scale; s >= 2; s /= 2) {
@@ -381,8 +391,8 @@ export type Score = { xml: string; grid: Grid; key: Key; bars: number; staffs: n
 
 const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!);
 
-export function toScore(notes: Note[], env: Float32Array, seconds: number, opts: { title: string; part: string; program: number; scale?: number }): Score {
-  const grid = makeGrid(env, notes, seconds, opts.scale);
+export function toScore(notes: Note[], env: Float32Array, seconds: number, opts: { title: string; part: string; program: number; scale?: number; bpm?: number }): Score {
+  const grid = makeGrid(env, notes, seconds, opts.scale, opts.bpm);
   const key = findKey(notes);
   const staffs = staffsFor(notes);
   const events = staffs.map((s) => chords(s.notes, grid));

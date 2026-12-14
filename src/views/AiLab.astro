@@ -30,7 +30,7 @@ const tools: { key: ToolKey; model: string; icon: string; thumb: Thumb }[] = [
   { key: 'deblur', model: 'CMFNet', icon: 'lucide:move', thumb: { before: 'restoration/DB_1_blur.png', after: 'restoration/DB_1_result.png' } },
   { key: 'retouch', model: 'SRMNet-thesis', icon: 'lucide:palette', thumb: { before: 'lab/retouch-card-before.jpg', after: 'lab/retouch-card-after.jpg' } },
   { key: 'track', model: 'YOLOv9-c · YOLOv8-x · YOLO-World v2', icon: 'lucide:car', thumb: { before: 'lab/track-card-before.jpg', after: 'lab/track-card-after.jpg' } },
-  // Spectrograms of the sample song: the mix, and the vocals Open-Unmix separated from it.
+  // The sample song's waveform, and sheet music transcribed from a separated part.
   { key: 'music', model: 'Open-Unmix · Basic Pitch', icon: 'lucide:audio-lines', thumb: { before: 'lab/music-card-before.jpg', after: 'lab/music-card-after.jpg' } },
 ];
 
@@ -200,25 +200,26 @@ const stems = [
   { id: 'bass', mb: 54 },
   { id: 'other', mb: 54 },
 ] as const;
-// A 30 s excerpt (14 to 44 s) of a CC BY 3.0 song from Wikimedia Commons.
-const musicSample = {
-  url: '/lab/music-time-poor.mp3',
-  page: 'https://commons.wikimedia.org/wiki/File:The_Basics_-_Time_Poor.opus',
-  license: 'https://creativecommons.org/licenses/by/3.0/',
-};
+// 30 s excerpts of two well-known songs, here only to demonstrate the research: their results
+// are not offered for download (music-ui.ts) and the page says so.
+// Each button shows its own song's waveform.
+const musicSamples = [
+  { id: 'daoxiang' as const, url: '/lab/music-daoxiang.mp3', thumb: await thumbOf('lab/music-sample-daoxiang.jpg') },
+  { id: 'shape' as const, url: '/lab/music-shape-of-you.mp3', thumb: await thumbOf('lab/music-sample-shape.jpg') },
+];
 const musicConfig = {
   stems: Object.fromEntries(stems.map((s) => [s.id, `${MODELS}devcup2022-umxl-${s.id}-v1-w16.onnx`])),
   basicPitch: `${MODELS}devcup2022-basic-pitch-v1-fp32.onnx`,
-  sample: musicSample.url,
   maxSeconds: 240,
   maxSecondsMobile: 60,
   text: t.music,
   status: t.status,
 };
-const musicThumb = await thumbOf('lab/music-card-before.jpg');
 const listenTracks = ['mix', 'stem', 'rest', 'midi'] as const;
 
 const ready = new Set<ToolKey>([...runs.map((r) => r.key), 'track', 'music']);
+/** The tools on the showcase, in order. */
+const shown = tools.filter((tool) => ready.has(tool.key));
 // What the page script needs per tool; its first model is the default.
 const config = Object.fromEntries(
   runs.map((r) => [
@@ -302,7 +303,8 @@ const jsonLd = {
 <Base {lang} path="/ailab/" title={t.meta.title} description={t.meta.description} ogImage={`/og/ailab-${lang}.png`}>
   <script slot="head" type="application/ld+json" is:inline set:html={JSON.stringify(jsonLd)} />
   <Nav {lang} path="/ailab/" />
-  <main id="main" class="lab">
+  <!-- The tools keep translated status text in their scripts: switch language by loading the page. -->
+  <main id="main" class="lab" data-lang-swap="off">
     <header class="lab__head container">
       <p class="lab__kicker">{t.kicker}</p>
       <h1 class="lab__title">{t.title}</h1>
@@ -323,81 +325,78 @@ const jsonLd = {
       <p class="lab__mobile" data-mobile-note hidden><Icon name="lucide:monitor-smartphone" />{t.mobileNote}</p>
     </header>
 
-    <section class="container" aria-label={t.title}>
-      <ol class="tools">
-        {
-          tools
-            .filter((tool) => ready.has(tool.key))
-            .map((tool) => {
-            const before = asset(tool.thumb.before);
-            const after = tool.thumb.after && asset(tool.thumb.after);
-            const name = t.tools[tool.key].name;
-            return (
-              <li class="tool card">
-                <div class:list={['tool__thumb', { 'tool__thumb--split': after }]} aria-hidden="true">
-                  <Image src={before} alt="" widths={[320, 640]} sizes="(min-width: 900px) 340px, 100vw" loading="lazy" />
-                  {after && <Image class="tool__after" src={after} alt="" widths={[320, 640]} sizes="(min-width: 900px) 340px, 100vw" loading="lazy" />}
-                </div>
-                <div class="tool__body">
-                  <h2 class="tool__name">
-                    <Icon name={tool.icon} />
-                    {name}
-                  </h2>
-                  <p class="tool__desc">{t.tools[tool.key].desc}</p>
-                  <p class="tool__foot">
-                    <span class="tool__model">
-                      <span class="tool__model-label">{t.poweredBy} ·</span>
-                      <span class="tool__models" data-marquee>
-                        <span class="marquee__track">
-                          <span class="marquee__item">
-                            {[...new Set(runs.find((r) => r.key === tool.key)?.models.map((m) => m.name) ?? tool.model.split(' · '))].join(' · ')}
-                          </span>
-                        </span>
-                      </span>
-                    </span>
-                    <a class="btn btn--sm btn--primary" href={`#${tool.key}`} data-open={tool.key}>
+    <!--
+      A 3D stage: the current tool in front, its neighbours turned away on either side. Arrows, the
+      arrow keys, a click on a neighbour or a swipe move it; the index below lists every tool.
+    -->
+    <section class="container showcase" aria-label={t.title} aria-roledescription="carousel" data-showcase>
+      <div class="showcase__stage">
+        <button class="showcase__arrow showcase__arrow--prev" type="button" data-showcase-dir="-1" aria-label={t.prevTool}>
+          <Icon name="lucide:chevron-left" />
+        </button>
+        <ol class="showcase__track" data-showcase-track>
+          {
+            shown.map((tool, i) => {
+              const before = asset(tool.thumb.before);
+              const after = tool.thumb.after && asset(tool.thumb.after);
+              const name = t.tools[tool.key].name;
+              const loading = i === 0 ? 'eager' : 'lazy';
+              return (
+                <li class="tool card" data-showcase-slide={tool.key} aria-roledescription="slide" aria-label={`${i + 1} / ${shown.length} · ${name}`}>
+                  <div class:list={['tool__thumb', { 'tool__thumb--split': after }]} aria-hidden="true">
+                    <Image src={before} alt="" widths={[480, 960]} sizes="(min-width: 900px) 640px, 100vw" loading={loading} />
+                    {after && <Image class="tool__after" src={after} alt="" widths={[480, 960]} sizes="(min-width: 900px) 640px, 100vw" loading={loading} />}
+                  </div>
+                  <div class="tool__body">
+                    <p class="tool__count">{String(i + 1).padStart(2, '0')} / {String(shown.length).padStart(2, '0')}</p>
+                    <h2 class="tool__name">
+                      <Icon name={tool.icon} />
+                      {name}
+                    </h2>
+                    <p class="tool__desc">{t.tools[tool.key].desc}</p>
+                    <p class="tool__model">
+                      <span class="tool__model-label">{t.poweredBy}</span>
+                      {[...new Set(runs.find((r) => r.key === tool.key)?.models.map((m) => m.name) ?? tool.model.split(' · '))].join(' · ')}
+                    </p>
+                    <a class="btn btn--primary tool__open" href={`#${tool.key}`} data-open={tool.key}>
                       {t.open}
                       <Icon name="lucide:arrow-down" />
                     </a>
-                  </p>
-                </div>
-              </li>
-            );
-          })
+                  </div>
+                </li>
+              );
+            })
+          }
+        </ol>
+        <button class="showcase__arrow showcase__arrow--next" type="button" data-showcase-dir="1" aria-label={t.nextTool}>
+          <Icon name="lucide:chevron-right" />
+        </button>
+      </div>
+      <!-- The workspace's tool tabs too: picking one switches both the stage and the workspace below. -->
+      <div class="showcase__index" role="tablist" aria-label={t.toolIndex}>
+        {
+          shown.map((tool, i) => (
+            <button type="button" class="showcase__chip" role="tab" data-tool={tool.key} aria-selected={i === 0 ? 'true' : 'false'}>
+              <Icon name={tool.icon} />
+              <span>{t.tools[tool.key].name}</span>
+            </button>
+          ))
         }
-      </ol>
+      </div>
     </section>
 
     <section class="container lab__work" aria-label={t.work.tools}>
       {runs.map((r) => <span class="lab__anchor" id={r.key} />)}
       <span class="lab__anchor" id="track" />
       <span class="lab__anchor" id="music" />
-      <div class="work card" data-lab data-config={JSON.stringify(config)} data-i18n={JSON.stringify(t.status)}>
-        <div class="work__tabs" role="tablist" aria-label={t.work.tools}>
-          {
-            runs.map((r, i) => (
-              <button class="work__tab" type="button" role="tab" data-tool={r.key} aria-selected={i === 0 ? 'true' : 'false'}>
-                <Icon name={r.icon} />
-                {t.tools[r.key].name}
-              </button>
-            ))
-          }
-          <button class="work__tab" type="button" role="tab" data-tool="track" aria-selected="false">
-            <Icon name="lucide:car" />
-            {t.tools.track.name}
-          </button>
-          <button class="work__tab" type="button" role="tab" data-tool="music" aria-selected="false">
-            <Icon name="lucide:audio-lines" />
-            {t.tools.music.name}
-          </button>
-        </div>
+      <div class="work" data-lab data-config={JSON.stringify(config)} data-i18n={JSON.stringify(t.status)}>
         {
           runs.map((r, i) => (
             <header class="work__head" data-for={r.key} hidden={i !== 0}>
               <div>
                 <h2 class="work__title">{t.tools[r.key].name}</h2>
                 {r.models.map((m, mi) => (
-                  <p class="work__lead" data-model={`${r.key}:${m.id}`} hidden={mi !== 0}>
+                  <p class="work__lead" data-model={`${r.key}:${m.id}`} hidden={mi !== 0} title={t.models[m.id]}>
                     {t.models[m.id]}
                   </p>
                 ))}
@@ -414,7 +413,7 @@ const jsonLd = {
         <header class="work__head" data-for="track" hidden>
           <div>
             <h2 class="work__title">{t.tools.track.name}</h2>
-            <p class="work__lead">{t.track.lead}</p>
+            <p class="work__lead" title={t.track.lead}>{t.track.lead}</p>
           </div>
           <p class="work__links">
             <a class="btn btn--sm" href={trackLinks.competition} target="_blank" rel="noopener"><Icon name="lucide:trophy" />{t.track.competition}</a>
@@ -429,7 +428,7 @@ const jsonLd = {
         <header class="work__head" data-for="music" hidden>
           <div>
             <h2 class="work__title">{t.tools.music.name}</h2>
-            <p class="work__lead">{t.music.lead}</p>
+            <p class="work__lead" title={t.music.lead}>{t.music.lead}</p>
           </div>
           <p class="work__links">
             <a class="btn btn--sm" href={localePath(lang, '/articles/cyberaudio/')}><Icon name="lucide:book-open" />{t.music.article}</a>
@@ -675,15 +674,16 @@ const jsonLd = {
             <div class="field">
               <p class="field__label">{t.work.samples}</p>
               <div class="samples samples--wide">
-                <button class="sample sample--wide" type="button" data-music-sample aria-pressed="false">
-                  <img src={musicThumb} alt="" width="160" height="100" loading="lazy" />
-                  <span class="sample__caption">{t.music.sample}</span>
-                </button>
+                {
+                  musicSamples.map((s) => (
+                    <button class="sample sample--wide" type="button" data-music-sample={s.url} aria-pressed="false">
+                      <img src={s.thumb} alt="" width="160" height="100" loading="lazy" />
+                      <span class="sample__caption">{t.music.samples[s.id]}</span>
+                    </button>
+                  ))
+                }
               </div>
-              <p class="music__credit">
-                <a href={musicSample.page} target="_blank" rel="noopener">{t.music.credit}</a> ·
-                <a href={musicSample.license} target="_blank" rel="noopener license">CC BY 3.0</a>
-              </p>
+              <p class="music__credit">{t.music.credit}</p>
             </div>
             <div class="work__actions">
               <button class="btn btn--primary" type="button" data-music-run disabled>
@@ -713,6 +713,10 @@ const jsonLd = {
                 <div class="music__score-bar">
                   <span class="music__score-info" data-music-score-info></span>
                   <span class="music__tempo">
+                    <label class="music__bpm" title={t.music.bpmHint}>
+                      <span>BPM</span>
+                      <input type="number" data-music-bpm min="30" max="300" step="1" inputmode="numeric" aria-label={t.music.bpm} />
+                    </label>
                     <button type="button" data-music-tempo="0.5" title={t.music.half} aria-label={t.music.half}>½×</button>
                     <button type="button" data-music-tempo="2" title={t.music.double} aria-label={t.music.double}>2×</button>
                   </span>
@@ -752,7 +756,6 @@ const jsonLd = {
                 }
               </div>
             </fieldset>
-            <p class="music__score-note" data-music-score-note hidden>{t.music.scoreNote}</p>
             <p class="music__saves" data-music-saves hidden>
               {
                 (['stem', 'rest', 'midi', 'xml'] as const).map((k) => (
@@ -792,29 +795,144 @@ const jsonLd = {
   type ModelConfig = { mul: number; fp16: string; w16: string; tile?: number };
   type ToolConfig = { suffix: string; run: string; after: string; running: string; models: Record<string, ModelConfig> };
 
-  // A card's model list stays on one line; when it doesn't fit, it slides sideways in a loop.
+  // The showcase: every card sits in the same place and CSS turns it by `data-pos`, its distance
+  // from the current card (0 in front, -1 and 1 at the sides, further ones hidden behind). Changing
+  // the positions is the whole animation: the cards' transitions carry them in and out.
+  //
+  // The workspace below owns which tool is current: the arrows, keys, swipes and side-card clicks
+  // here only ask for one ('showcase:pick'), and the stage turns when the workspace says it switched
+  // ('ailab:tool'). So while a model runs, the workspace refuses and the stage stays put. The index
+  // chips are the workspace's own tabs.
   onPage((signal) => {
-    const boxes = [...document.querySelectorAll<HTMLElement>('[data-marquee]')];
-    const fit = () =>
-      boxes.forEach((box) => {
-        const track = box.firstElementChild as HTMLElement;
-        track.querySelectorAll('[data-copy]').forEach((c) => c.remove());
-        box.classList.remove('is-scrolling');
-        const item = track.firstElementChild as HTMLElement;
-        if (item.scrollWidth <= box.clientWidth + 1) return;
-        const copy = item.cloneNode(true) as HTMLElement;
-        copy.dataset.copy = '';
-        copy.setAttribute('aria-hidden', 'true');
-        track.append(copy);
-        box.style.setProperty('--marquee-time', `${Math.max(6, item.scrollWidth / 28)}s`);
-        box.classList.add('is-scrolling');
+    const root = document.querySelector<HTMLElement>('[data-showcase]');
+    if (!root) return;
+    const stage = root.querySelector<HTMLElement>('.showcase__stage')!;
+    const slides = [...root.querySelectorAll<HTMLElement>('[data-showcase-slide]')];
+    const n = slides.length;
+    if (n < 2) return;
+    let current = 0;
+    const place = (i: number) => {
+      current = i;
+      slides.forEach((s, k) => {
+        // Shortest way round the ring, so the last card waits on the left of the first.
+        let d = (k - current + n) % n;
+        if (d > n / 2) d -= n;
+        s.dataset.pos = String(Math.max(-2, Math.min(2, d)));
+        // Only the front card can be used; a click on a side card is handled by the stage below.
+        s.inert = d !== 0;
       });
-    fit();
-    let frame = 0;
-    window.addEventListener('resize', () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fit);
-    }, { signal });
+    };
+    const ask = (i: number) => {
+      const key = slides[((i % n) + n) % n].dataset.showcaseSlide!;
+      document.dispatchEvent(new CustomEvent('showcase:pick', { detail: key }));
+    };
+    place(0);
+    document.addEventListener(
+      'ailab:tool',
+      (e) => {
+        const i = slides.findIndex((s) => s.dataset.showcaseSlide === (e as CustomEvent<string>).detail);
+        if (i >= 0) place(i);
+      },
+      { signal },
+    );
+    // Animate only after the first placement, so the page does not open mid-transition.
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('is-ready')));
+
+    root.querySelectorAll<HTMLButtonElement>('[data-showcase-dir]').forEach((b) =>
+      b.addEventListener('click', () => ask(current + Number(b.dataset.showcaseDir)), { signal }),
+    );
+    root.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+        e.preventDefault();
+        ask(current + (e.key === 'ArrowRight' ? 1 : -1));
+      },
+      { signal },
+    );
+
+    // Side cards are inert, so their clicks land on the stage: the side of the front card says which.
+    // A horizontal swipe (touch or pen) moves the cards; a mostly vertical one scrolls the page.
+    // A flick carries on: the faster the finger leaves, the more cards go by, each a little later
+    // than the one before, like momentum running down. Touching the stage again stops it.
+    let downX = 0;
+    let downY = 0;
+    let swiped = false;
+    let samples: { x: number; t: number }[] = [];
+    let coast = 0;
+    const stopCoast = () => clearTimeout(coast);
+    signal.addEventListener('abort', stopCoast);
+    stage.addEventListener(
+      'pointerdown',
+      (e) => {
+        stopCoast();
+        downX = e.clientX;
+        downY = e.clientY;
+        swiped = false;
+        samples = [{ x: e.clientX, t: e.timeStamp }];
+      },
+      { signal },
+    );
+    stage.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerType === 'mouse' || !samples.length) return;
+        samples.push({ x: e.clientX, t: e.timeStamp });
+        // Only the last ~100 ms say how fast the finger left.
+        while (samples.length > 2 && e.timeStamp - samples[0].t > 100) samples.shift();
+      },
+      { signal },
+    );
+    stage.addEventListener(
+      'pointerup',
+      (e) => {
+        const dx = e.clientX - downX;
+        const dy = e.clientY - downY;
+        samples.push({ x: e.clientX, t: e.timeStamp });
+        const first = samples[0];
+        samples = [];
+        if (e.pointerType === 'mouse' || Math.abs(dx) <= 40 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+        swiped = true;
+        const dir = dx < 0 ? 1 : -1;
+        const speed = Math.abs(e.clientX - first.x) / Math.max(16, e.timeStamp - first.t); // px per ms
+        // About 0.5 px/ms is an ordinary swipe (one card); a hard flick reaches 2+ (up to five).
+        const steps = Math.max(1, Math.min(5, Math.round(speed / 0.45)));
+        let k = 0;
+        const step = () => {
+          ask(current + dir);
+          if (++k < steps) coast = window.setTimeout(step, 110 + k * 70);
+        };
+        step();
+      },
+      { signal },
+    );
+    stage.addEventListener('pointercancel', () => (samples = []), { signal });
+    /** -1 or 1 when (x, y) is over a side card's part of the stage, else 0. */
+    const sideAt = (x: number, y: number) => {
+      const front = slides[current].getBoundingClientRect();
+      if (y < front.top || y > front.bottom) return 0;
+      return x < front.left ? -1 : x > front.right ? 1 : 0;
+    };
+    stage.addEventListener(
+      'click',
+      (e) => {
+        if (swiped || (e.target as HTMLElement).closest('.showcase__arrow')) return;
+        const side = sideAt(e.clientX, e.clientY);
+        if (side) ask(current + side);
+      },
+      { signal },
+    );
+    stage.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerType !== 'mouse') return;
+        const side = (e.target as HTMLElement).closest('.showcase__arrow') ? 0 : sideAt(e.clientX, e.clientY);
+        stage.dataset.hover = String(side);
+      },
+      { signal },
+    );
+    stage.addEventListener('pointerleave', () => (stage.dataset.hover = '0'), { signal });
   });
 
   onPage((signal) => {
@@ -835,7 +953,8 @@ const jsonLd = {
     const afterCv = $<HTMLCanvasElement>('[data-after]');
     const afterLabel = $<HTMLElement>('[data-after-label]');
     const fileInput = $<HTMLInputElement>('[data-file]');
-    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-tool]')];
+    // The tool tabs are the showcase's index above the stage (outside this card).
+    const tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-showcase] [data-tool]')];
 
     const config: Record<string, ToolConfig> = JSON.parse(root.dataset.config!);
     // Vehicle tracking has its own panel (lib/lab/track-ui.ts); here it is only a tab to switch to.
@@ -1044,6 +1163,8 @@ const jsonLd = {
       stage.style.removeProperty('--ratio');
       setState('empty');
       say('');
+      // The showcase turns to this tool's card.
+      document.dispatchEvent(new CustomEvent('ailab:tool', { detail: key }));
     };
 
     const onMessage = (e: MessageEvent<LabMessage>) => {
@@ -1241,6 +1362,16 @@ const jsonLd = {
       if (first.model) requestAnimationFrame(() => document.getElementById(first.key)?.scrollIntoView());
     }
     window.addEventListener('hashchange', fromHash, { signal });
+    // The showcase asks for a tool (arrows, swipe, keys); select() ignores it while a model runs.
+    document.addEventListener(
+      'showcase:pick',
+      (e) => {
+        select((e as CustomEvent<string>).detail);
+        remember();
+      },
+      { signal },
+    );
+    document.dispatchEvent(new CustomEvent('ailab:tool', { detail: tool }));
     root.querySelectorAll<HTMLInputElement>('[data-size]').forEach((r) => r.addEventListener('change', remember, { signal }));
     document.querySelectorAll<HTMLAnchorElement>('[data-open]').forEach((a) =>
       a.addEventListener(
@@ -1444,21 +1575,90 @@ const jsonLd = {
     color: var(--accent);
   }
 
-  /* ---- Tool cards */
-  .tools {
+  /* ---- Showcase: a 3D stage. Every card sits in the same grid cell and is turned by its data-pos,
+     its distance from the front card (set by the script); the transitions are the animation. */
+  .showcase {
+    --card-w: min(880px, 76vw);
+    /* Centre of the front card's image: stage padding + half the image (left 1.4 of 2.4 columns, 16:10). */
+    --arrow-y: calc(1.25rem + var(--card-w) * 0.1823);
+  }
+  .showcase__stage {
+    position: relative;
+    width: 100vw;
+    margin-inline: calc(50% - 50vw);
+    padding-block: 1.25rem 1.5rem;
+    overflow-x: clip;
+    perspective: 1800px;
+    touch-action: pan-y; /* vertical drags scroll the page, horizontal ones swipe the cards */
+  }
+  .showcase__track {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-    gap: 1rem;
+    justify-items: center;
+    align-items: start;
     margin: 0;
     padding: 0;
     list-style: none;
+    transform-style: preserve-3d;
   }
   .tool {
-    display: flex;
-    flex-direction: column;
+    grid-area: 1 / 1;
+    width: var(--card-w);
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
     padding: 0;
     overflow: hidden;
+    backface-visibility: hidden;
+    will-change: transform, opacity;
   }
+  /* Before the script places them, only the first card shows. */
+  .tool:not([data-pos]):not(:first-child) {
+    opacity: 0;
+  }
+  .showcase.is-ready .tool {
+    transition:
+      transform 0.75s var(--ease-out),
+      opacity 0.55s ease,
+      filter 0.75s var(--ease-out),
+      box-shadow 0.75s var(--ease-out);
+  }
+  .tool[data-pos='0'] {
+    z-index: 3;
+    transform: none;
+    box-shadow: var(--shadow-md);
+  }
+  .tool[data-pos='-1'],
+  .tool[data-pos='1'] {
+    z-index: 2;
+    opacity: 0.5;
+    filter: saturate(0.6) brightness(0.92);
+  }
+  .tool[data-pos='-1'] {
+    transform: translateX(-64%) translateZ(-260px) rotateY(30deg);
+  }
+  .tool[data-pos='1'] {
+    transform: translateX(64%) translateZ(-260px) rotateY(-30deg);
+  }
+  .tool[data-pos='-2'],
+  .tool[data-pos='2'] {
+    z-index: 1;
+    opacity: 0;
+  }
+  .tool[data-pos='-2'] {
+    transform: translateX(-115%) translateZ(-520px) rotateY(38deg);
+  }
+  .tool[data-pos='2'] {
+    transform: translateX(115%) translateZ(-520px) rotateY(-38deg);
+  }
+  /* The side cards are inert (no :hover); the script marks the side the pointer is over. */
+  .showcase__stage[data-hover='-1'],
+  .showcase__stage[data-hover='1'] {
+    cursor: pointer;
+  }
+  .showcase__stage[data-hover='-1'] .tool[data-pos='-1'],
+  .showcase__stage[data-hover='1'] .tool[data-pos='1'] {
+    opacity: 0.72;
+  }
+
   .tool__thumb {
     position: relative;
     aspect-ratio: 16 / 10;
@@ -1486,87 +1686,199 @@ const jsonLd = {
   }
   .tool__body {
     display: flex;
-    flex: 1;
     flex-direction: column;
-    gap: 0.4rem;
-    padding: 1rem 1.25rem 1.25rem;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: clamp(1.5rem, 3vw, 2.5rem);
+  }
+  .tool__count {
+    margin: 0;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
   }
   .tool__name {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 1.1rem;
+    gap: 0.6rem;
+    margin: 0;
+    font-size: clamp(1.3rem, 2.2vw, 1.7rem);
     font-weight: 600;
+    line-height: 1.2;
   }
   .tool__name :global(svg) {
-    width: 18px;
-    height: 18px;
-    color: var(--muted);
+    flex: none;
+    width: 1.1em;
+    height: 1.1em;
+    color: var(--accent);
   }
   .tool__desc {
-    flex: 1;
-    color: var(--muted);
-    font-size: 0.92rem;
-  }
-  .tool__foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-top: 0.5rem;
-  }
-  .tool__foot .btn {
-    flex-shrink: 0;
-    white-space: nowrap;
+    margin: 0;
+    color: var(--text-2);
+    font-size: 1rem;
+    line-height: 1.65;
   }
   .tool__model {
+    margin: 0;
+    color: var(--muted);
     font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--muted);
-  }
-  /* "Model ·" stays put; only the names after it slide when they don't fit. */
-  .tool__model {
-    display: flex;
-    flex: 1;
-    gap: 0.4em;
-    min-width: 0;
-    white-space: nowrap;
+    font-size: 0.8rem;
+    line-height: 1.5;
   }
   .tool__model-label {
-    flex-shrink: 0;
+    margin-right: 0.5em;
+    padding: 0.1rem 0.45rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    font-size: 0.72rem;
   }
-  .tool__models {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
+  .tool__open {
+    margin-top: 0.5rem;
   }
-  .marquee__track {
+
+  .showcase__arrow {
+    position: absolute;
+    top: var(--arrow-y);
+    z-index: 4;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--bg-elev);
+    color: var(--text);
+    box-shadow: var(--shadow-md);
+    cursor: pointer;
+    translate: 0 -50%;
+    transition:
+      transform 0.2s var(--ease-out),
+      border-color 0.2s;
+  }
+  .showcase__arrow:hover {
+    border-color: var(--accent);
+    transform: scale(1.06);
+  }
+  .showcase__arrow:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .showcase__arrow :global(svg) {
+    width: 1.3rem;
+    height: 1.3rem;
+  }
+  /* On the front card's edges. */
+  .showcase__arrow--prev {
+    left: calc(50% - var(--card-w) / 2 - 1.375rem);
+  }
+  .showcase__arrow--next {
+    right: calc(50% - var(--card-w) / 2 - 1.375rem);
+  }
+
+  .showcase__index {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+  .showcase__chip {
     display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.85rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      color 0.2s,
+      border-color 0.2s,
+      background-color 0.2s;
   }
-  .tool__models.is-scrolling {
-    mask-image: linear-gradient(90deg, transparent, #000 6%, #000 90%, transparent);
+  .showcase__chip :global(svg) {
+    width: 15px;
+    height: 15px;
   }
-  .tool__models.is-scrolling .marquee__item {
-    padding-right: 2.5rem;
+  .showcase__chip:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    color: var(--text);
   }
-  .tool__models.is-scrolling .marquee__track {
-    animation: marquee var(--marquee-time, 10s) linear infinite;
+  .showcase__chip[aria-selected='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
-  .tool__models.is-scrolling:hover .marquee__track {
-    animation-play-state: paused;
+  /* While a model runs the workspace locks its tool, these tabs included. */
+  .showcase__chip:disabled {
+    cursor: default;
+    opacity: 0.55;
   }
-  @keyframes marquee {
-    to {
-      transform: translateX(-50%);
+  .showcase__chip[aria-selected='true']:disabled {
+    opacity: 1;
+  }
+  .showcase__chip:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Narrower screens: image above text, side cards closer in; the arrows sit on the image. */
+  @media (max-width: 860px) {
+    .showcase {
+      --card-w: 82vw;
+      --arrow-y: calc(1.25rem + var(--card-w) * 0.3125);
+    }
+    .tool {
+      grid-template-columns: 1fr;
+    }
+    .tool__body {
+      padding: 1.25rem 1.25rem 1.5rem;
+    }
+    .tool[data-pos='-1'] {
+      transform: translateX(-80%) translateZ(-220px) rotateY(24deg);
+    }
+    .tool[data-pos='1'] {
+      transform: translateX(80%) translateZ(-220px) rotateY(-24deg);
+    }
+    .showcase__arrow {
+      width: 2.4rem;
+      height: 2.4rem;
+    }
+    .showcase__arrow--prev {
+      left: calc(50% - var(--card-w) / 2 + 0.5rem);
+    }
+    .showcase__arrow--next {
+      right: calc(50% - var(--card-w) / 2 + 0.5rem);
+    }
+  }
+  /* Phones swipe; the index becomes one sideways-scrolling row. */
+  @media (max-width: 600px) {
+    .showcase {
+      --card-w: 84vw;
+    }
+    .showcase__arrow {
+      display: none;
+    }
+    .showcase__index {
+      flex-wrap: nowrap;
+      justify-content: flex-start;
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin-inline: calc(-1 * var(--gutter));
+      padding-inline: var(--gutter);
+    }
+    .showcase__index::-webkit-scrollbar {
+      display: none;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .tool__models.is-scrolling .marquee__track {
-      animation: none;
-    }
-    .tool__models.is-scrolling {
-      overflow-x: auto;
-      scrollbar-width: none;
+    .showcase.is-ready .tool {
+      transition: opacity 0.2s ease;
     }
   }
 
@@ -1574,10 +1886,10 @@ const jsonLd = {
   .lab__work {
     margin-top: clamp(2rem, 5vw, 3rem);
   }
+  /* No frame of its own: it sits on the page, so wherever "Try it" scrolls it to, nothing looks cut. */
   .work {
     display: grid;
     gap: 1.5rem;
-    padding: clamp(1.1rem, 3vw, 1.75rem);
   }
   /* Parts that belong to one tool; the script shows the current tool's. */
   .work :global([data-for][hidden]),
@@ -1610,53 +1922,6 @@ const jsonLd = {
     height: 0;
     scroll-margin-top: calc(var(--nav-h) + 1rem);
   }
-  .work__tabs {
-    position: relative;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    padding-bottom: 1.25rem;
-    border-bottom: 1px solid var(--border);
-  }
-  .work__tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    min-height: 40px;
-    padding: 0 1rem;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface-2);
-    color: var(--text-2);
-    font: inherit;
-    font-size: 0.92rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition:
-      background-color 0.2s,
-      border-color 0.2s,
-      color 0.2s;
-  }
-  .work__tab :global(svg) {
-    width: 17px;
-    height: 17px;
-  }
-  .work__tab:hover {
-    border-color: var(--border-strong);
-    color: var(--text);
-  }
-  .work__tab[aria-selected='true'] {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-  .work__tab:disabled {
-    cursor: default;
-    opacity: 0.55;
-  }
-  .work__tab[aria-selected='true']:disabled {
-    opacity: 1;
-  }
   .work__head {
     display: flex;
     flex-wrap: wrap;
@@ -1683,6 +1948,34 @@ const jsonLd = {
   .work__links {
     display: flex;
     gap: 0.5rem;
+  }
+  /* Wide screens: title and links share the top row, and the lead runs under both across the
+     whole width on one line (cut with "…", the full text in its tooltip), close to the tool below. */
+  @media (min-width: 861px) {
+    .work__head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 0.2rem 1rem;
+      margin-bottom: -0.75rem;
+    }
+    .work__head > div {
+      display: contents;
+    }
+    .work__title {
+      grid-area: 1 / 1;
+    }
+    .work__links {
+      grid-area: 1 / 2;
+    }
+    .work__lead {
+      grid-area: 2 / 1 / 3 / -1;
+      min-height: 1lh;
+      margin-top: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
   }
   .work__body {
     display: grid;
@@ -2336,16 +2629,35 @@ const jsonLd = {
     opacity: 0.4;
     cursor: default;
   }
-  .music__score-note {
-    width: min(100%, calc(66svh * 1.78));
-    margin: 0 auto;
-    color: var(--muted);
-    font-size: 0.75rem;
-    line-height: 1.5;
-    text-align: center;
+  .music__bpm {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-weight: 600;
   }
-  .music__score-note[hidden] {
-    display: none;
+  .music__bpm input {
+    width: 3.6rem;
+    padding: 0.2rem 0.4rem;
+    border: 1px solid rgb(29 29 31 / 0.18);
+    border-radius: 999px;
+    background: #fffdf7;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  .music__bpm input::-webkit-inner-spin-button,
+  .music__bpm input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .music__bpm input:focus-visible {
+    outline: 2px solid rgb(29 29 31 / 0.45);
+    outline-offset: 1px;
+  }
+  .music__bpm input:disabled {
+    opacity: 0.4;
   }
   .music__credit {
     margin: 0.4rem 0 0;
@@ -2596,23 +2908,9 @@ const jsonLd = {
     border: 0;
   }
 
-  /* Phones: the picture first. Tabs in one swipeable row, a short lead, the stage straight under
+  /* Phones: the picture first. A short lead, the stage straight under
      the title, then the controls in a compact column. */
   @media (max-width: 860px) {
-    .work__tabs {
-      flex-wrap: nowrap;
-      gap: 0.4rem;
-      padding-bottom: 0.9rem;
-      overflow-x: auto;
-      scrollbar-width: none;
-      mask-image: linear-gradient(90deg, #000 calc(100% - 2rem), transparent);
-    }
-    .work__tabs::-webkit-scrollbar {
-      display: none;
-    }
-    .work__tab {
-      flex-shrink: 0;
-    }
     .work__head {
       gap: 0.5rem;
     }
