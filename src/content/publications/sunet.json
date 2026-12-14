@@ -1,5 +1,5 @@
 {
-  "order": 5,
+  "order": 0,
   "year": 2022,
   "venueShort": "ISCAS 2022",
   "venue": {
@@ -20,6 +20,13 @@
     "zh-cn": "图像修复是一个具有挑战性的 ill-posed 问题，也是长期存在的难题。在过去几年里，卷积神经网络（CNN）几乎主导了整个计算机视觉领域，并在包括图像修复在内的各类视觉任务中取得了显著成功。然而，近期基于 Swin Transformer 的模型也展现出令人惊艳的性能，甚至在高阶视觉任务上超越了 CNN 方法，成为最新的主流。在本文中，我们提出了一个名为 SUNet 的图像修复模型，使用 Swin Transformer 层作为基础模块，并将其应用于 UNet 架构以完成图像去噪任务。",
     "ja": "画像復元は、長年にわたり取り組まれてきた困難な ill-posed 問題です。近年では、畳み込みニューラルネットワーク（CNN）がコンピュータビジョン分野をほぼ独占し、画像復元を含む様々なタスクで顕著な成果を上げてきました。しかし、最近では Swin Transformer ベースのモデルが優れた性能を示し、高レベルな視覚タスクにおいては CNN を超える最新のアプローチとなっています。本研究では、Swin Transformer レイヤを基本ブロックとして採用し、それを UNet アーキテクチャに組み込んだ復元モデル「SUNet」を提案します。本モデルは画像ノイズ除去に応用されます。"
   },
+  "highlight": {
+    "en": "Swin Transformer layers as the basic block of a UNet: an early transformer-based model for image denoising.",
+    "zh-tw": "以 Swin Transformer 層作為 UNet 的基本模組，是早期將 Transformer 用於影像去噪的模型之一。",
+    "zh-cn": "以 Swin Transformer 层作为 UNet 的基本模块，是早期将 Transformer 用于图像去噪的模型之一。",
+    "ja": "Swin Transformer 層を UNet の基本ブロックとして用いた、Transformer ベースの画像ノイズ除去の初期モデル。"
+  },
+  "dois": ["10.1109/ISCAS48785.2022.9937486"],
   "links": {
     "paper": "https://ieeexplore.ieee.org/document/9937486",
     "arxiv": "https://arxiv.org/abs/2202.14009",

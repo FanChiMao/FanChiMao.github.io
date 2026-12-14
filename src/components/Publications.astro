@@ -4,6 +4,7 @@ import { Icon } from 'astro-icon/components';
 import { getCollection } from 'astro:content';
 import SectionHead from './SectionHead.astro';
 import { formatStars, starsFor } from '@/lib/github';
+import { citationsFor } from '@/lib/citations';
 import { ui, type Locale } from '@/i18n/ui';
 import LabTry from '@/components/lab/LabTry.astro';
 import { asset } from '@/lib/assets';
@@ -15,6 +16,7 @@ const { lang } = Astro.props;
 const t = ui[lang];
 const pubs = (await getCollection('publications')).sort((a, b) => a.data.order - b.data.order);
 const stars = new Map(await Promise.all(pubs.map(async (p) => [p.id, await starsFor(p.data.links.code)] as const)));
+const cites = new Map(await Promise.all(pubs.map(async (p) => [p.id, await citationsFor(p.id)] as const)));
 
 const certificates = new Map<string, string>();
 for (const p of pubs) {
@@ -54,6 +56,12 @@ for (const p of pubs) {
                       {t.publications.award}
                     </span>
                   )}
+                  {!!cites.get(id) && (
+                    <span class="badge badge--cite" title={t.publications.citedNote}>
+                      <Icon name="lucide:quote" />
+                      {t.publications.cited(cites.get(id)!)}
+                    </span>
+                  )}
                 </div>
                 <h3 class="pub__title">
                   <a href={data.links.paper} target="_blank" rel="noopener">
@@ -61,6 +69,12 @@ for (const p of pubs) {
                   </a>
                 </h3>
                 <p class="pub__venue">{data.venue[lang]}</p>
+                {data.highlight && (
+                  <p class="pub__highlight">
+                    <Icon name="lucide:lightbulb" />
+                    <span>{data.highlight[lang]}</span>
+                  </p>
+                )}
 
                 <details class="pub__abstract" data-pub={id}>
                   <summary>
@@ -210,6 +224,26 @@ for (const p of pubs) {
   .pub__venue {
     color: var(--muted);
     font-size: 0.9rem;
+  }
+  .pub__highlight {
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.55;
+  }
+  .pub__highlight :global(svg) {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 0.2em;
+    color: var(--accent);
+  }
+  .badge--cite {
+    background: transparent;
+    color: var(--muted);
+    box-shadow: inset 0 0 0 1px var(--border);
   }
 
   .pub__abstract summary {

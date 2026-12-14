@@ -114,9 +114,13 @@ const tags = dets.map((d) => {
         </div>
 
         <div class="hero__cta">
-          <a class="btn btn--primary" href="#competitions">
-            <Icon name="lucide:trophy" />
-            {t.competitions}
+          <a class="btn btn--primary" href="#publications">
+            <Icon name="lucide:book-open" />
+            {t.research}
+          </a>
+          <a class="btn btn--glass" href={site.resume} target="_blank" rel="noopener">
+            <Icon name="lucide:file-text" />
+            {t.resume}
           </a>
           <a class="btn btn--glass" href={site.github} target="_blank" rel="noopener">
             <Icon name="mdi:github" />
@@ -254,13 +258,15 @@ const tags = dets.map((d) => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (items.length > 1 && !reduce) {
     let i = 0;
+    const show = () => items.forEach((el, k) => (k === i ? el.removeAttribute('aria-hidden') : el.setAttribute('aria-hidden', 'true')));
     setInterval(() => {
       items[i].classList.remove('is-active');
-      items[i].setAttribute('aria-hidden', 'true');
       i = (i + 1) % items.length;
       items[i].classList.add('is-active');
-      items[i].removeAttribute('aria-hidden');
+      show();
     }, 3600);
+    // An in-place language switch copies the fetched page's aria-hidden (first line shown).
+    document.addEventListener('langswap', show);
   }
 
   // ---- Scroll-driven inference pipeline

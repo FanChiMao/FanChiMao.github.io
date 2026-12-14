@@ -83,6 +83,13 @@ const publications = defineCollection({
     title: t,
     /** Trusted HTML (authored in this repo). */
     abstract: t,
+    /** One-line core idea, shown above the abstract. */
+    highlight: t.optional(),
+    /**
+     * DOIs used to look up citation counts on OpenAlex. List one per OpenAlex record:
+     * a preprint indexed separately from the published version gets its own entry.
+     */
+    dois: z.array(z.string()).optional(),
     links: z.object({
       paper: z.url(),
       arxiv: z.url().optional(),

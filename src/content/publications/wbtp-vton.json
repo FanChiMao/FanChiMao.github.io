@@ -20,6 +20,13 @@
     "zh-cn": "基于图像的虚拟试衣系统日益受到关注，但仍面临许多未解决的挑战。因此，我们提出一种全新且可端到端学习的方法——WBTP-VTON（Whole Body and Texture Preservation based Virtual Try-On Network），以解决该领域中的实际问题。首先，WBTP-VTON 使用几何匹配模块（GMM）进行模板转换，根据目标人物的身形对目标上衣和裤子（或裙子）进行调整。第二阶段是合成最终图像，使生成结果更为逼真自然。最后，我们结合试穿模块与合成掩码，将变形后的服装与最终图像融合，确保图像的平滑与一致性。在大规模数据集上的实验证明，WBTP-VTON 在虚拟试衣任务上具有先进的性能。",
     "ja": "画像ベースのバーチャル試着システムは近年ますます注目されていますが、まだ多くの課題が残されています。そこで本研究では、全身およびテクスチャの保持を考慮した新しい完全学習型モデル「WBTP-VTON（Whole Body and Texture Preservation based Virtual Try-On Network）」を提案し、この分野における課題解決を目指します。まず、WBTP-VTON テンプレート変換では、幾何学的マッチングモジュール（GMM）を用いて、ターゲット人物の体型に合わせて衣服やズボン（またはスカート）を変形させます。次に、最終的な画像を合成し、生成結果のリアリティを高めます。最後に、試着モジュールと合成マスクを用いて、変形された衣服と最終画像を統合し、滑らかな描写を実現します。大規模なデータセットによる実験の結果、提案する WBTP-VTON はバーチャル試着において優れた性能を示しました。"
   },
+  "highlight": {
+    "en": "Whole-body virtual try-on that warps both tops and bottoms to the body while preserving clothing texture.",
+    "zh-tw": "全身虛擬試穿：同時將上衣與下身衣物貼合人體變形，並保留衣物紋理。",
+    "zh-cn": "全身虚拟试穿：同时将上衣与下身衣物贴合人体变形，并保留衣物纹理。",
+    "ja": "上下の衣服を体形に合わせて変形し、生地の質感を保つ全身バーチャル試着。"
+  },
+  "dois": ["10.1109/ICCE-TW52618.2021.9603061"],
   "links": {
     "paper": "https://ieeexplore.ieee.org/document/9603061",
     "code": "https://github.com/FanChiMao/WBTP-VTON"

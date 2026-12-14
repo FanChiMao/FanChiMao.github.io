@@ -7,6 +7,7 @@ import SectionHead from './SectionHead.astro';
 import { ui, type Locale } from '@/i18n/ui';
 import { site } from '@/lib/site';
 import { totalStars } from '@/lib/github';
+import { totalCitations } from '@/lib/citations';
 
 interface Props {
   lang: Locale;
@@ -15,14 +16,12 @@ const { lang } = Astro.props;
 const t = ui[lang];
 const pubs = await getCollection('publications');
 const patents = await getCollection('patents');
-const comps = await getCollection('competitions');
-const starTotal = await totalStars();
-const stats: { value: number; label: string; suffix?: string }[] = [
+const [starTotal, citeTotal] = await Promise.all([totalStars(), totalCitations()]);
+const stats: { value: number; label: string; suffix?: string; title?: string }[] = [
   { value: pubs.length, label: t.stats.papers },
   { value: patents.length, label: t.stats.patents },
-  // Not every competition has a card here, so show it as a lower bound.
-  { value: comps.length, label: t.stats.competitions, suffix: '+' },
 ];
+if (citeTotal !== undefined) stats.push({ value: citeTotal, label: t.stats.citations, title: t.publications.citedNote });
 if (starTotal !== undefined) stats.push({ value: starTotal, label: t.github.total });
 ---
 
@@ -42,7 +41,7 @@ if (starTotal !== undefined) stats.push({ value: starTotal, label: t.github.tota
       <dl class="about__stats" data-reveal style="--i:3">
         {
           stats.map((s) => (
-            <div>
+            <div title={s.title}>
               <dt>{s.label}</dt>
               <dd>
                 <span data-count={s.value}>{s.value}</span>{s.suffix}

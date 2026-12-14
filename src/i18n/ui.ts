@@ -49,7 +49,8 @@ const en = {
     name: 'Chi-Mao (Jonathan) Fan',
     rotate: ['Computer vision.', 'Deep learning.', 'AI product development.'],
     taglines: ['I develop AI algorithms and integrate them into practical software, from model training and evaluation to backend services and frontend interfaces.'],
-    competitions: 'View Competitions',
+    research: 'View Research',
+    resume: 'Résumé',
     github: 'GitHub',
     linkedin: 'LinkedIn',
     pipe: {
@@ -89,7 +90,7 @@ const en = {
     'I take part in AI competitions, read and share research papers, and build internal tools that improve the team’s debugging workflow. I am also exploring LLMs, retrieval-augmented generation, and development automation.',
   ],
   toolbox: { core: 'Focus areas', stack: 'Core stack', resume: 'Résumé' },
-  stats: { papers: 'Publications', patents: 'Patents', competitions: 'Competitions' },
+  stats: { papers: 'Publications', patents: 'Patents', citations: 'Citations' },
   experience: { present: 'Present', products: 'Products', other: 'Other contributions' },
   patents: {
     lead: 'Lead inventor on four granted utility model patents in Taiwan. The applicant and patent holder is ASUSTeK COMPUTER INC.',
@@ -111,6 +112,8 @@ const en = {
     certificate: 'Certificate',
     abstract: 'Abstract',
     try: 'Try it online',
+    cited: (n: number) => `Cited by ${n}`,
+    citedNote: 'Citation count from OpenAlex',
   },
   github: { stars: (n: number) => `${n} GitHub star${n === 1 ? "" : "s"}`, total: 'GitHub stars' },
   gallery: {
@@ -176,7 +179,8 @@ const zhTw: UI = {
     name: '范植貿 Jonathan Fan',
     rotate: ['電腦視覺。', '深度學習。', 'AI 產品開發。'],
     taglines: ['從演算法研發、模型訓練與評估，到後端服務及前端介面，將 AI 模型整合為實際可用的軟體產品。'],
-    competitions: '查看競賽作品',
+    research: '查看研究成果',
+    resume: '履歷',
     github: 'GitHub',
     linkedin: 'LinkedIn',
     pipe: {
@@ -206,7 +210,7 @@ const zhTw: UI = {
     '工作之餘也參與 AI 競賽、閱讀並分享研究論文，主動開發改善團隊除錯流程的工具，持續探索 LLM、RAG 與開發流程自動化。',
   ],
   toolbox: { core: '專長領域', stack: '主要技術', resume: '履歷' },
-  stats: { papers: '學術發表', patents: '台灣新型專利', competitions: '參與競賽' },
+  stats: { papers: '學術發表', patents: '台灣新型專利', citations: '論文引用' },
   experience: { present: '至今', products: '參與產品', other: '其他貢獻' },
   patents: {
     lead: '擔任四件已核准台灣新型專利的主要發明人。申請人及專利權人為華碩電腦股份有限公司。',
@@ -228,6 +232,8 @@ const zhTw: UI = {
     certificate: '獎狀',
     abstract: '摘要',
     try: '線上試用',
+    cited: (n: number) => `引用 ${n} 次`,
+    citedNote: '引用數來源：OpenAlex',
   },
   github: { stars: (n: number) => `GitHub ${n} 顆星`, total: 'GitHub 星星' },
   gallery: {
@@ -291,7 +297,8 @@ const zhCn: UI = {
     name: '范植贸 Jonathan Fan',
     rotate: ['计算机视觉。', '深度学习。', 'AI 产品开发。'],
     taglines: ['从算法研发、模型训练与评估，到后端服务及前端界面，将 AI 模型整合为实际可用的软件产品。'],
-    competitions: '查看竞赛作品',
+    research: '查看研究成果',
+    resume: '简历',
     github: 'GitHub',
     linkedin: 'LinkedIn',
     pipe: {
@@ -321,7 +328,7 @@ const zhCn: UI = {
     '工作之余也参加 AI 竞赛、阅读并分享研究论文，主动开发改善团队调试流程的工具，持续探索 LLM、RAG 与开发流程自动化。',
   ],
   toolbox: { core: '专长领域', stack: '主要技术', resume: '简历' },
-  stats: { papers: '学术发表', patents: '台湾新型专利', competitions: '参与竞赛' },
+  stats: { papers: '学术发表', patents: '台湾新型专利', citations: '论文引用' },
   experience: { present: '至今', products: '参与产品', other: '其他贡献' },
   patents: {
     lead: '担任四件已核准台湾新型专利的主要发明人。申请人及专利权人为华硕电脑股份有限公司。',
@@ -343,6 +350,8 @@ const zhCn: UI = {
     certificate: '奖状',
     abstract: '摘要',
     try: '在线试用',
+    cited: (n: number) => `引用 ${n} 次`,
+    citedNote: '引用数来源：OpenAlex',
   },
   github: { stars: (n: number) => `GitHub ${n} 颗星`, total: 'GitHub 星标' },
   gallery: {
@@ -406,7 +415,8 @@ const ja: UI = {
     name: '范植貿 Jonathan Fan',
     rotate: ['コンピュータビジョン。', '深層学習。', 'AI製品開発。'],
     taglines: ['アルゴリズム開発、モデルの学習と評価から、バックエンドとフロントエンドまで。AIモデルを実際に使えるソフトウェアに仕上げています。'],
-    competitions: 'コンテスト作品を見る',
+    research: '研究成果を見る',
+    resume: '履歴書',
     github: 'GitHub',
     linkedin: 'LinkedIn',
     pipe: {
@@ -436,7 +446,7 @@ const ja: UI = {
     'AIコンテストへの参加や論文の共有、チームのデバッグを効率化する社内ツールの開発にも取り組み、LLM、RAG、開発の自動化についても学び続けています。',
   ],
   toolbox: { core: '専門分野', stack: '主な技術', resume: '履歴書' },
-  stats: { papers: '論文・発表', patents: '台湾実用新案', competitions: 'コンテスト' },
+  stats: { papers: '論文・発表', patents: '台湾実用新案', citations: '被引用数' },
   experience: { present: '現在', products: '担当製品', other: 'その他の取り組み' },
   patents: {
     lead: '台湾で登録済みの実用新案4件で主発明者を務めています。出願人・権利者は ASUSTeK COMPUTER INC. です。',
@@ -458,6 +468,8 @@ const ja: UI = {
     certificate: '賞状',
     abstract: '概要',
     try: 'ブラウザで試す',
+    cited: (n: number) => `被引用 ${n} 件`,
+    citedNote: '被引用数の出典：OpenAlex',
   },
   github: { stars: (n: number) => `GitHub スター ${n}`, total: 'GitHub スター' },
   gallery: {
