@@ -1,7 +1,8 @@
 ---
 /**
  * /ailab/: tools built on models I designed, run in the reader's browser (ONNX Runtime Web).
- * Image restoration tools share one panel; vehicle tracking (video in) has its own.
+ * Image restoration tools share one panel; vehicle tracking (video in) and music separation
+ * (a song in) each have their own.
  */
 import { getImage, Image } from 'astro:assets';
 import { Icon } from 'astro-icon/components';
@@ -29,6 +30,8 @@ const tools: { key: ToolKey; model: string; icon: string; thumb: Thumb }[] = [
   { key: 'deblur', model: 'CMFNet', icon: 'lucide:move', thumb: { before: 'restoration/DB_1_blur.png', after: 'restoration/DB_1_result.png' } },
   { key: 'retouch', model: 'SRMNet-thesis', icon: 'lucide:palette', thumb: { before: 'lab/retouch-card-before.jpg', after: 'lab/retouch-card-after.jpg' } },
   { key: 'track', model: 'YOLOv9-c · YOLOv8-x · YOLO-World v2', icon: 'lucide:car', thumb: { before: 'lab/track-card-before.jpg', after: 'lab/track-card-after.jpg' } },
+  // Spectrograms of the sample song: the mix, and the vocals Open-Unmix separated from it.
+  { key: 'music', model: 'Open-Unmix · Basic Pitch', icon: 'lucide:audio-lines', thumb: { before: 'lab/music-card-before.jpg', after: 'lab/music-card-after.jpg' } },
 ];
 
 // The tools that run, each with one or more models. A model is on R2 as <file>-fp16.onnx and <file>-w16.onnx.
@@ -183,7 +186,39 @@ const trackConfig = {
 };
 const fpsChoices = [1, 2, 4];
 
-const ready = new Set<ToolKey>([...runs.map((r) => r.key), 'track']);
+// Music separation and transcription (Intel DevCup 2022, CyberAudio): the repo's Open-Unmix
+// (UMX-L, one model per part) and Basic Pitch models.
+const musicLinks = {
+  code: 'https://github.com/FanChiMao/Competition-2022-OpenVINO-Devcup',
+  competition: 'https://makerpro.cc/intel-devcup/',
+};
+const musicStars = await starsFor(musicLinks.code);
+// `mb`: the download (fp16 weights, fp32 maths; the only copy, see lib/lab/music.worker.ts).
+const stems = [
+  { id: 'vocals', mb: 54 },
+  { id: 'drums', mb: 54 },
+  { id: 'bass', mb: 54 },
+  { id: 'other', mb: 54 },
+] as const;
+// A 30 s excerpt (14 to 44 s) of a CC BY 3.0 song from Wikimedia Commons.
+const musicSample = {
+  url: '/lab/music-time-poor.mp3',
+  page: 'https://commons.wikimedia.org/wiki/File:The_Basics_-_Time_Poor.opus',
+  license: 'https://creativecommons.org/licenses/by/3.0/',
+};
+const musicConfig = {
+  stems: Object.fromEntries(stems.map((s) => [s.id, `${MODELS}devcup2022-umxl-${s.id}-v1-w16.onnx`])),
+  basicPitch: `${MODELS}devcup2022-basic-pitch-v1-fp32.onnx`,
+  sample: musicSample.url,
+  maxSeconds: 240,
+  maxSecondsMobile: 60,
+  text: t.music,
+  status: t.status,
+};
+const musicThumb = await thumbOf('lab/music-card-before.jpg');
+const listenTracks = ['mix', 'stem', 'rest', 'midi'] as const;
+
+const ready = new Set<ToolKey>([...runs.map((r) => r.key), 'track', 'music']);
 // What the page script needs per tool; its first model is the default.
 const config = Object.fromEntries(
   runs.map((r) => [
@@ -219,7 +254,7 @@ const jsonLd = {
       inLanguage: lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : lang === 'zh-tw' ? 'zh-TW' : 'zh-CN',
       isPartOf: { '@id': `${origin}/#website` },
       author: { '@id': `${origin}/#person` },
-      hasPart: [...runs.map((r) => ({ '@id': `${pageUrl}#${r.key}` })), { '@id': `${pageUrl}#track` }],
+      hasPart: [...runs.map((r) => ({ '@id': `${pageUrl}#${r.key}` })), { '@id': `${pageUrl}#track` }, { '@id': `${pageUrl}#music` }],
     },
     ...runs.map((r) => ({
       '@type': 'WebApplication',
@@ -246,6 +281,19 @@ const jsonLd = {
       offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
       author: { '@id': `${origin}/#person` },
       isBasedOn: [trackLinks.code, trackLinks.competition],
+    },
+    {
+      '@type': 'WebApplication',
+      '@id': `${pageUrl}#music`,
+      name: t.tools.music.name,
+      description: t.tools.music.desc,
+      url: `${pageUrl}#music`,
+      applicationCategory: 'MultimediaApplication',
+      operatingSystem: 'Any (web browser with WebAssembly)',
+      browserRequirements: 'WebAssembly and Web Audio',
+      offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+      author: { '@id': `${origin}/#person` },
+      isBasedOn: [musicLinks.code, musicLinks.competition],
     },
   ],
 };
@@ -323,6 +371,7 @@ const jsonLd = {
     <section class="container lab__work" aria-label={t.work.tools}>
       {runs.map((r) => <span class="lab__anchor" id={r.key} />)}
       <span class="lab__anchor" id="track" />
+      <span class="lab__anchor" id="music" />
       <div class="work card" data-lab data-config={JSON.stringify(config)} data-i18n={JSON.stringify(t.status)}>
         <div class="work__tabs" role="tablist" aria-label={t.work.tools}>
           {
@@ -336,6 +385,10 @@ const jsonLd = {
           <button class="work__tab" type="button" role="tab" data-tool="track" aria-selected="false">
             <Icon name="lucide:car" />
             {t.tools.track.name}
+          </button>
+          <button class="work__tab" type="button" role="tab" data-tool="music" aria-selected="false">
+            <Icon name="lucide:audio-lines" />
+            {t.tools.music.name}
           </button>
         </div>
         {
@@ -369,6 +422,22 @@ const jsonLd = {
               <Icon name="mdi:github" />{t.work.code}
               {trackStars !== undefined && (
                 <span class="pick__stars" title={starLabel(trackStars)} aria-label={starLabel(trackStars)}><Icon name="lucide:star" />{formatStars(trackStars)}</span>
+              )}
+            </a>
+          </p>
+        </header>
+        <header class="work__head" data-for="music" hidden>
+          <div>
+            <h2 class="work__title">{t.tools.music.name}</h2>
+            <p class="work__lead">{t.music.lead}</p>
+          </div>
+          <p class="work__links">
+            <a class="btn btn--sm" href={localePath(lang, '/articles/cyberaudio/')}><Icon name="lucide:book-open" />{t.music.article}</a>
+            <a class="btn btn--sm" href={musicLinks.competition} target="_blank" rel="noopener"><Icon name="lucide:trophy" />{t.music.competition}</a>
+            <a class="btn btn--sm" href={musicLinks.code} target="_blank" rel="noopener">
+              <Icon name="mdi:github" />{t.work.code}
+              {musicStars !== undefined && (
+                <span class="pick__stars" title={starLabel(musicStars)} aria-label={starLabel(musicStars)}><Icon name="lucide:star" />{formatStars(musicStars)}</span>
               )}
             </a>
           </p>
@@ -577,6 +646,108 @@ const jsonLd = {
             <p class="work__status" data-track-status aria-live="polite"></p>
           </div>
         </div>
+
+        <div class="work__body" data-for="music" hidden data-music data-music-config={JSON.stringify(musicConfig)}>
+          <div class="work__panel">
+            <fieldset class="field">
+              <legend class="field__label">{t.music.part}</legend>
+              <div class="picks-row" data-picks>
+                <div class="picks">
+                  {stems.map((s, i) => (
+                    <label class="pick">
+                      <input type="radio" name="music-stem" value={s.id} checked={i === 0} data-music-stem />
+                      <span class="pick__name">{t.music.parts[s.id]}</span>
+                      <span class="pick__stars">{s.mb} MB</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </fieldset>
+            <div class="field">
+              <p class="field__label">{t.music.song}</p>
+              <label class="drop" data-music-drop>
+                <input type="file" accept="audio/*" data-music-file />
+                <Icon name="lucide:file-audio" />
+                <span class="drop__pick">{t.music.pick}</span>
+                <span class="drop__hint">{t.music.drop}</span>
+              </label>
+            </div>
+            <div class="field">
+              <p class="field__label">{t.work.samples}</p>
+              <div class="samples samples--wide">
+                <button class="sample sample--wide" type="button" data-music-sample aria-pressed="false">
+                  <img src={musicThumb} alt="" width="160" height="100" loading="lazy" />
+                  <span class="sample__caption">{t.music.sample}</span>
+                </button>
+              </div>
+              <p class="music__credit">
+                <a href={musicSample.page} target="_blank" rel="noopener">{t.music.credit}</a> ·
+                <a href={musicSample.license} target="_blank" rel="noopener license">CC BY 3.0</a>
+              </p>
+            </div>
+            <div class="work__actions">
+              <button class="btn btn--primary" type="button" data-music-run disabled>
+                <Icon name="lucide:audio-lines" />
+                <span data-music-run-label>{t.music.run.vocals}</span>
+              </button>
+              <button class="btn" type="button" data-music-notes hidden>
+                <Icon name="lucide:music" />
+                {t.music.transcribe}
+              </button>
+            </div>
+          </div>
+
+          <div class="work__view">
+            <div class="stage stage--music" data-music-stage data-state="empty">
+              <div class="stage__empty" aria-hidden="true">
+                <span class="stage__orb"><Icon name="lucide:audio-lines" /></span>
+              </div>
+              <div class="stage__preview">
+                <canvas data-music-canvas></canvas>
+              </div>
+              <div class="stage__hud" aria-hidden="true">
+                <span class="spinner"></span>
+                <span data-music-hud></span>
+                <span class="stage__bar" data-music-bar hidden><span></span></span>
+              </div>
+            </div>
+            <div class="player" data-music-player hidden>
+              <button class="player__play" type="button" data-music-play data-playing="false" aria-label={t.music.play}>
+                <Icon class="player__icon player__icon--play" name="lucide:play" />
+                <Icon class="player__icon player__icon--pause" name="lucide:pause" />
+              </button>
+              <div class="player__track">
+                <canvas class="player__wave" data-music-wave aria-hidden="true"></canvas>
+                <input class="player__seek" type="range" min="0" max="0" step="1" value="0" data-music-seek aria-label={t.music.play} />
+              </div>
+              <span class="player__meta" data-music-time></span>
+            </div>
+            <fieldset class="field music__listen" data-music-listen hidden>
+              <legend class="field__label">{t.music.listen}</legend>
+              <div class="seg">
+                {
+                  listenTracks.map((k) => (
+                    <label class="seg__opt" data-listen={k} hidden={k !== 'mix'}>
+                      <input type="radio" name="music-listen" value={k} checked={k === 'mix'} />
+                      <span class="seg__name">{k === 'mix' ? t.music.mix : k === 'midi' ? t.music.midi : ''}</span>
+                    </label>
+                  ))
+                }
+              </div>
+            </fieldset>
+            <p class="music__saves" data-music-saves hidden>
+              {
+                (['stem', 'rest', 'midi'] as const).map((k) => (
+                  <button class="btn btn--sm" type="button" data-music-save={k} hidden>
+                    <Icon name="lucide:download" />
+                    <span data-music-save-name></span>
+                  </button>
+                ))
+              }
+            </p>
+            <p class="work__status" data-music-status aria-live="polite"></p>
+          </div>
+        </div>
         </div>
       </div>
     </section>
@@ -591,6 +762,7 @@ const jsonLd = {
   import { track } from '@/lib/passport';
   import RestoreWorker from '@/lib/lab/restore.worker.ts?worker';
   import { setupTrack, type TrackConfig } from '@/lib/lab/track-ui';
+  import { setupMusic, type MusicConfig } from '@/lib/lab/music-ui';
   import { begin, end, isMobile, mode, recover } from '@/lib/lab/guard';
 
   // The "a computer is recommended" note, for phones and tablets.
@@ -650,6 +822,7 @@ const jsonLd = {
     const config: Record<string, ToolConfig> = JSON.parse(root.dataset.config!);
     // Vehicle tracking has its own panel (lib/lab/track-ui.ts); here it is only a tab to switch to.
     config.track = { suffix: '', run: '', after: '', running: '', models: {} };
+    config.music = { suffix: '', run: '', after: '', running: '', models: {} };
     // Test hook: ?models=http://127.0.0.1:4330/ serves the same file names from a local folder.
     const local = new URLSearchParams(location.search).get('models');
     if (local && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(local)) {
@@ -815,6 +988,18 @@ const jsonLd = {
           },
         })
       : null;
+    // ---- Music separation: its own panel too.
+    const musicRoot = root.querySelector<HTMLElement>('[data-music]');
+    const musicPanel = musicRoot
+      ? setupMusic(musicRoot, JSON.parse(musicRoot.dataset.musicConfig!) as MusicConfig, {
+          signal,
+          localModels: local && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(local) ? local : null,
+          onBusy: (on) => {
+            busy = on;
+            tabs.forEach((b) => (b.disabled = on));
+          },
+        })
+      : null;
 
     // ---- Switching tools: everything tool-specific follows, and the last photo and result are cleared.
     const select = (key: string) => {
@@ -826,6 +1011,8 @@ const jsonLd = {
       if (tabRow.scrollWidth > tabRow.clientWidth) tabRow.scrollTo({ left: on.offsetLeft - (tabRow.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
       root.querySelectorAll<HTMLElement>('[data-for]').forEach((el) => (el.hidden = !el.dataset.for!.split(' ').includes(key)));
       trackPanel?.leave();
+      musicPanel?.leave();
+      if (key === 'music') musicPanel?.show();
       showModel();
       root.querySelectorAll('[data-sample]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
       const c = config[key];
@@ -1071,6 +1258,10 @@ const jsonLd = {
 
     // After a crash, say why things now run differently (the tool's own status line).
     if (crashed === 'restore') say(msg(mode('restore').cpu ? 'crashedCpu' : 'crashed'));
+    if (crashed === 'music') {
+      const line = musicRoot?.querySelector<HTMLElement>('[data-music-status]');
+      if (line) line.textContent = msg('crashed');
+    }
     if (crashed === 'track') {
       const line = trackRoot?.querySelector<HTMLElement>('[data-track-status]');
       if (line) line.textContent = msg(mode('track').cpu ? 'crashedCpu' : 'crashed');
@@ -1078,7 +1269,7 @@ const jsonLd = {
 
     signal.addEventListener('abort', () => {
       stopTicker();
-      if (busy && !trackPanel?.isBusy()) end(); // leaving the page mid-run is not a crash
+      if (busy && !trackPanel?.isBusy() && !musicPanel?.isBusy()) end(); // leaving the page mid-run is not a crash
       worker?.terminate();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       if (photoUrl) URL.revokeObjectURL(photoUrl);
@@ -1942,6 +2133,59 @@ const jsonLd = {
   .drop.is-disabled {
     pointer-events: none;
     opacity: 0.6;
+  }
+  /* ---- Music separation: a wide stage of waveforms (and the piano roll), the listen switch under it. */
+  .stage--music,
+  .stage--music[data-state='empty'] {
+    --ratio: 1.78;
+  }
+  .stage--music[data-state='busy'] .stage__preview canvas {
+    filter: none;
+  }
+  .stage--music .stage__preview canvas {
+    cursor: pointer;
+  }
+  .music__listen {
+    width: min(100%, calc(66svh * 1.78));
+    margin: 0.25rem auto 0;
+  }
+  .music__listen[hidden],
+  .music__saves[hidden],
+  .music__listen .seg__opt[hidden],
+  .music__saves [hidden] {
+    display: none;
+  }
+  .music__listen .seg {
+    grid-template-columns: none;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+  }
+  .music__saves {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+    margin: 0;
+  }
+  .music__credit {
+    margin: 0.4rem 0 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+  .music__credit a {
+    color: inherit;
+  }
+  /* Phones: a taller stage so the piano roll and three lanes stay readable, the listen switch in two rows. */
+  @media (max-width: 600px) {
+    .stage--music,
+    .stage--music[data-state='empty'] {
+      --ratio: 1.05;
+    }
+    .music__listen .seg {
+      grid-auto-flow: row;
+      grid-template-columns: repeat(2, 1fr);
+    }
   }
   .player {
     display: flex;

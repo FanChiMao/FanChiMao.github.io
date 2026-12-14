@@ -1,0 +1,664 @@
+/**
+ * The AI Lab's music tool (Intel DevCup 2022, CyberAudio): a song in, one part separated out by
+ * Open-Unmix, then that part written down as notes by Basic Pitch.
+ *
+ * The page decodes the song (the browser resamples it to 44.1 kHz), the worker does the models.
+ * Every version plays in step (original, the part, the rest, the notes as a synth), so switching
+ * between them is instant; the stage draws their waveforms and, once transcribed, a piano roll.
+ */
+import type { MusicMessage, MusicRequest } from './protocol';
+import type { Note } from './music-dsp';
+import { toMidi, toWav } from './music-dsp';
+import MusicWorker from './music.worker.ts?worker';
+import { begin, end, isMobile } from './guard';
+
+export type Stem = 'vocals' | 'drums' | 'bass' | 'other';
+type Track = 'mix' | 'stem' | 'rest' | 'midi';
+
+export type MusicConfig = {
+  /** Each part's Open-Unmix model. */
+  stems: Record<Stem, string>;
+  basicPitch: string;
+  sample: string;
+  /** At most this many seconds of a song are used (less on phones). */
+  maxSeconds: number;
+  maxSecondsMobile: number;
+  text: {
+    parts: Record<Stem, string>;
+    rest: Record<Stem, string>;
+    run: Record<Stem, string>;
+    [key: string]: string | Record<Stem, string>;
+  };
+  status: Record<string, string>;
+};
+
+const RATE = 44100;
+
+export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: AbortSignal; onBusy: (on: boolean) => void; localModels?: string | null }) {
+  const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
+  const stage = $<HTMLElement>('[data-music-stage]');
+  const cv = $<HTMLCanvasElement>('[data-music-canvas]');
+  const hud = $<HTMLElement>('[data-music-hud]');
+  const bar = $<HTMLElement>('[data-music-bar]');
+  const statusEl = $<HTMLElement>('[data-music-status]');
+  const runBtn = $<HTMLButtonElement>('[data-music-run]');
+  const runLabel = $<HTMLElement>('[data-music-run-label]');
+  const noteBtn = $<HTMLButtonElement>('[data-music-notes]');
+  const fileInput = $<HTMLInputElement>('[data-music-file]');
+  const drop = $<HTMLElement>('[data-music-drop]');
+  const sampleBtn = $<HTMLButtonElement>('[data-music-sample]');
+  const player = $<HTMLElement>('[data-music-player]');
+  const playBtn = $<HTMLButtonElement>('[data-music-play]');
+  const seek = $<HTMLInputElement>('[data-music-seek]');
+  const wave = $<HTMLCanvasElement>('[data-music-wave]');
+  const timeLabel = $<HTMLElement>('[data-music-time]');
+  const listen = $<HTMLElement>('[data-music-listen]');
+  const saves = $<HTMLElement>('[data-music-saves]');
+  const { signal } = opts;
+  const t = cfg.text as Record<string, string> & MusicConfig['text'];
+  const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
+
+  const models = structuredClone(cfg.stems);
+  let basicPitch = cfg.basicPitch;
+  // Test hook, as on the other tools: ?models=http://127.0.0.1:4330/ serves the same names locally.
+  if (opts.localModels) {
+    for (const k of Object.keys(models) as Stem[]) models[k] = opts.localModels + models[k].split('/').pop();
+    basicPitch = opts.localModels + basicPitch.split('/').pop();
+  }
+
+  const say = (msg: string, tone: '' | 'error' = '') => {
+    statusEl.textContent = msg;
+    statusEl.dataset.tone = tone;
+  };
+  const showHud = (msg: string, fraction: number | null) => {
+    hud.textContent = msg;
+    bar.hidden = fraction === null;
+    if (fraction !== null) bar.style.setProperty('--p', String(fraction));
+  };
+  const setState = (s: 'empty' | 'ready' | 'busy') => (stage.dataset.state = s);
+  const chosenStem = () => (root.querySelector<HTMLInputElement>('[data-music-stem]:checked')?.value ?? 'vocals') as Stem;
+  const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+  // ---- What is loaded: the song, and what has been made from it.
+  let ctx: AudioContext | null = null;
+  const audio = () => (ctx ??= new AudioContext({ sampleRate: RATE }));
+  let name = 'song';
+  let buffers: Partial<Record<Track, AudioBuffer>> = {};
+  let stemOf: Stem | null = null; // the part `stem` and `rest` hold
+  let notes: Note[] = [];
+  let pick: Track = 'mix';
+  let busy = false;
+  let job = 0;
+
+  // ---- Drawing: a lane per waveform, and the piano roll above them once there are notes.
+  type Peaks = { width: number; lo: Float32Array; hi: Float32Array };
+  const peaks = new Map<AudioBuffer, Peaks>();
+  const peaksOf = (buf: AudioBuffer, width: number): Peaks => {
+    const have = peaks.get(buf);
+    if (have && have.width === width) return have;
+    const lo = new Float32Array(width);
+    const hi = new Float32Array(width);
+    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+    const per = buf.length / width;
+    for (let x = 0; x < width; x++) {
+      let a = 0;
+      let b = 0;
+      const s = Math.floor(x * per);
+      const e = Math.min(buf.length, Math.floor((x + 1) * per));
+      for (let i = s; i < e; i += 4) {
+        let v = 0;
+        for (const ch of chans) v += ch[i];
+        v /= chans.length;
+        if (v < a) a = v;
+        if (v > b) b = v;
+      }
+      lo[x] = a;
+      hi[x] = b;
+    }
+    const p = { width, lo, hi };
+    peaks.set(buf, p);
+    return p;
+  };
+  // The stage is dark in both themes, so it has its own colours (the stage's gold, as on the other tools).
+  const colours = () => ({ accent: '#ffc864', text: '#ffffff', muted: 'rgba(255,255,255,0.55)', line: 'rgba(255,255,255,0.07)' });
+  const duration = () => buffers.mix?.duration ?? 0;
+  const lanes = (): { track: Track; label: string }[] => {
+    if (!buffers.mix) return [];
+    const list: { track: Track; label: string }[] = [{ track: 'mix', label: t.mix }];
+    if (buffers.stem && stemOf) list.push({ track: 'stem', label: t.parts[stemOf] }, { track: 'rest', label: t.rest[stemOf] });
+    return list;
+  };
+  const draw = (at = position()) => {
+    const dpr = devicePixelRatio || 1;
+    const W = Math.round(cv.clientWidth * dpr);
+    const H = Math.round(cv.clientHeight * dpr);
+    if (!W || !H) return;
+    if (cv.width !== W || cv.height !== H) {
+      cv.width = W;
+      cv.height = H;
+    }
+    const g = cv.getContext('2d')!;
+    g.clearRect(0, 0, W, H);
+    const c = colours();
+    const L = lanes();
+    if (!L.length) return;
+    const pad = 12 * dpr;
+    const roll = notes.length ? Math.round(H * 0.58) : 0;
+    const laneH = (H - roll - pad * (L.length + 1)) / L.length;
+    const x0 = pad;
+    const w = W - 2 * pad;
+    const dur = duration() || 1;
+    const px = (sec: number) => x0 + (sec / dur) * w;
+    g.font = `600 ${Math.round(11 * dpr)}px system-ui, sans-serif`;
+    g.textBaseline = 'top';
+
+    if (roll) {
+      // Piano roll: one row per semitone over the notes' range, the notes sounding now lit up.
+      let lo = 127;
+      let hi = 0;
+      for (const n of notes) {
+        lo = Math.min(lo, n[2]);
+        hi = Math.max(hi, n[2]);
+      }
+      lo -= 2;
+      hi += 2;
+      const top = pad;
+      const rh = (roll - pad) / (hi - lo + 1);
+      g.globalAlpha = 0.5;
+      g.fillStyle = c.line;
+      for (let p = lo; p <= hi; p++) if ([1, 3, 6, 8, 10].includes(p % 12)) g.fillRect(x0, top + (hi - p) * rh, w, rh);
+      g.globalAlpha = 1;
+      for (const [s, e, p, a] of notes) {
+        const on = at >= s && at < e;
+        g.fillStyle = on ? c.text : c.accent;
+        g.globalAlpha = on ? 1 : 0.35 + 0.65 * Math.min(1, a * 1.6);
+        g.fillRect(px(s), top + (hi - p) * rh + 0.5, Math.max(1.5 * dpr, px(e) - px(s)), Math.max(1, rh - 1));
+      }
+      g.globalAlpha = 1;
+      g.fillStyle = c.muted;
+      const octave = (p: number) => `C${Math.floor(p / 12) - 1}`;
+      for (let p = lo; p <= hi; p++) if (p % 12 === 0) g.fillText(octave(p), x0 + 4 * dpr, top + (hi - p) * rh + 2 * dpr);
+    }
+
+    L.forEach((lane, i) => {
+      const buf = buffers[lane.track]!;
+      const top = roll + pad + i * (laneH + pad);
+      const mid = top + laneH / 2;
+      const pk = peaksOf(buf, Math.max(1, Math.round(w / dpr)));
+      const lit = lane.track === pick;
+      const step = w / pk.width;
+      for (let x = 0; x < pk.width; x++) {
+        const played = (x + 0.5) / pk.width <= at / dur;
+        g.fillStyle = lit ? c.accent : c.muted;
+        g.globalAlpha = (lit ? 1 : 0.4) * (played || at === 0 ? 1 : 0.6);
+        const y1 = mid - pk.hi[x] * laneH * 0.42;
+        const y2 = mid - pk.lo[x] * laneH * 0.42;
+        g.fillRect(x0 + x * step, y1, Math.max(1, step * 0.8), Math.max(1, y2 - y1));
+      }
+      g.globalAlpha = 1;
+      // The label on a small dark tab, so it reads over the waveform.
+      const tw = g.measureText(lane.label).width + 10 * dpr;
+      g.fillStyle = 'rgba(11,16,32,0.78)';
+      g.beginPath();
+      g.roundRect(x0, top, tw, 17 * dpr, 4 * dpr);
+      g.fill();
+      g.fillStyle = lit ? c.text : c.muted;
+      g.fillText(lane.label, x0 + 5 * dpr, top + 3 * dpr);
+    });
+
+    if (at > 0) {
+      g.fillStyle = c.text;
+      g.fillRect(px(at) - dpr / 2, 0, dpr, H);
+    }
+  };
+
+  // The bar under the stage: the song's waveform, lit up to where it plays.
+  const drawWave = (at = position()) => {
+    const dpr = devicePixelRatio || 1;
+    const W = Math.round(wave.clientWidth * dpr);
+    const H = Math.round(wave.clientHeight * dpr);
+    const buf = buffers[pick] ?? buffers.mix;
+    if (!W || !H || !buf) return;
+    if (wave.width !== W || wave.height !== H) {
+      wave.width = W;
+      wave.height = H;
+    }
+    const g = wave.getContext('2d')!;
+    g.clearRect(0, 0, W, H);
+    const css = getComputedStyle(wave);
+    const c = { accent: css.getPropertyValue('--accent').trim() || '#3b82f6', line: css.getPropertyValue('--border').trim() || 'rgba(128,128,128,.35)' };
+    const cols = Math.max(1, Math.round(W / (3 * dpr)));
+    const pk = peaksOf(buf, cols);
+    let most = 1e-6;
+    for (let x = 0; x < cols; x++) most = Math.max(most, pk.hi[x] - pk.lo[x]);
+    const slot = W / cols;
+    for (let x = 0; x < cols; x++) {
+      const h = Math.max(2 * dpr, (H - 2 * dpr) * ((pk.hi[x] - pk.lo[x]) / most));
+      g.fillStyle = (x + 0.5) / cols <= at / (duration() || 1) ? c.accent : c.line;
+      g.fillRect(x * slot + slot * 0.15, (H - h) / 2, Math.max(1, slot * 0.7), h);
+    }
+  };
+  const label = (at = position()) => (timeLabel.textContent = `${clock(at)} / ${clock(duration())}`);
+  const refresh = () => {
+    const at = position();
+    draw(at);
+    drawWave(at);
+    label(at);
+    seek.value = String(Math.round(at * 10));
+  };
+  let resizeFrame = 0;
+  window.addEventListener(
+    'resize',
+    () => {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(refresh);
+    },
+    { signal },
+  );
+
+  // ---- Playback: every version starts together, each through its own gain, so the listen
+  // switch only changes which one is heard.
+  let sources: AudioBufferSourceNode[] = [];
+  let gains: Partial<Record<Track, GainNode>> = {};
+  let startedAt = 0; // context time minus song time while playing
+  let pausedAt = 0;
+  let playing = false;
+  let frame = 0;
+  const position = () => (playing && ctx ? Math.min(duration(), ctx.currentTime - startedAt) : pausedAt);
+  const stopSources = () => {
+    for (const s of sources) {
+      s.onended = null;
+      try {
+        s.stop();
+      } catch {}
+      s.disconnect();
+    }
+    sources = [];
+    gains = {};
+  };
+  const pause = () => {
+    if (!playing) return;
+    pausedAt = position();
+    playing = false;
+    stopSources();
+    cancelAnimationFrame(frame);
+    playBtn.dataset.playing = 'false';
+    playBtn.setAttribute('aria-label', t.play);
+    refresh();
+  };
+  const tick = () => {
+    if (!playing) return;
+    if (position() >= duration() - 0.01) {
+      pause();
+      pausedAt = 0;
+      refresh();
+      return;
+    }
+    refresh();
+    frame = requestAnimationFrame(tick);
+  };
+  const play = async () => {
+    if (!buffers.mix || playing) return;
+    const ac = audio();
+    await ac.resume();
+    if (pausedAt >= duration() - 0.05) pausedAt = 0;
+    for (const [track, buf] of Object.entries(buffers) as [Track, AudioBuffer][]) {
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      const gain = ac.createGain();
+      gain.gain.value = track === pick ? 1 : 0;
+      src.connect(gain).connect(ac.destination);
+      src.start(ac.currentTime + 0.03, pausedAt);
+      sources.push(src);
+      gains[track] = gain;
+    }
+    startedAt = ac.currentTime + 0.03 - pausedAt;
+    playing = true;
+    playBtn.dataset.playing = 'true';
+    playBtn.setAttribute('aria-label', t.pause);
+    frame = requestAnimationFrame(tick);
+  };
+  const seekTo = (sec: number) => {
+    const was = playing;
+    pause();
+    pausedAt = Math.max(0, Math.min(duration(), sec));
+    refresh();
+    if (was) void play();
+  };
+  const choosePick = (track: Track) => {
+    if (!buffers[track]) return;
+    pick = track;
+    const now = ctx?.currentTime ?? 0;
+    for (const [k, g] of Object.entries(gains) as [Track, GainNode][]) g.gain.setTargetAtTime(k === track ? 1 : 0, now, 0.012);
+    listen.querySelectorAll<HTMLInputElement>('input').forEach((r) => (r.checked = r.value === track));
+    refresh();
+  };
+  playBtn.addEventListener('click', () => (playing ? pause() : void play()), { signal });
+  seek.addEventListener('input', () => seekTo(Number(seek.value) / 10), { signal });
+  cv.addEventListener(
+    'click',
+    (e) => {
+      if (!buffers.mix || busy) return;
+      const r = cv.getBoundingClientRect();
+      const pad = 12;
+      seekTo(((e.clientX - r.left - pad) / (r.width - 2 * pad)) * duration());
+    },
+    { signal },
+  );
+  listen.addEventListener('change', (e) => choosePick((e.target as HTMLInputElement).value as Track), { signal });
+
+  // The listen choices and downloads that exist for what has been made so far.
+  const showResults = () => {
+    const stem = stemOf;
+    listen.querySelectorAll<HTMLElement>('[data-listen]').forEach((el) => {
+      const track = el.dataset.listen as Track;
+      el.hidden = !buffers[track];
+      const nameEl = el.querySelector<HTMLElement>('.seg__name');
+      if (nameEl && stem && track === 'stem') nameEl.textContent = t.parts[stem];
+      if (nameEl && stem && track === 'rest') nameEl.textContent = t.rest[stem];
+    });
+    listen.hidden = !buffers.stem;
+    saves.querySelectorAll<HTMLElement>('[data-music-save]').forEach((el) => {
+      const what = el.dataset.musicSave as 'stem' | 'rest' | 'midi';
+      el.hidden = what === 'midi' ? !notes.length : !buffers[what];
+      const nameEl = el.querySelector<HTMLElement>('[data-music-save-name]');
+      if (nameEl && stem) nameEl.textContent = what === 'stem' ? t.parts[stem] : what === 'rest' ? t.rest[stem] : 'MIDI';
+    });
+    saves.hidden = !buffers.stem;
+    const drums = (stemOf ?? chosenStem()) === 'drums';
+    noteBtn.hidden = !buffers.stem;
+    noteBtn.disabled = busy || drums || !buffers.stem;
+    noteBtn.title = drums ? t.drums : '';
+  };
+  const download = (bytes: Uint8Array<ArrayBuffer>, file: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+  saves.addEventListener(
+    'click',
+    (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-music-save]');
+      if (!el || !stemOf) return;
+      const what = el.dataset.musicSave as 'stem' | 'rest' | 'midi';
+      if (what === 'midi') return download(toMidi(notes, stemOf === 'bass' ? 33 : 0), `${name}_${stemOf}.mid`, 'audio/midi');
+      const buf = buffers[what]!;
+      const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+      download(toWav(chans, buf.sampleRate), `${name}_${what === 'stem' ? stemOf : `no-${stemOf}`}.wav`, 'audio/wav');
+    },
+    { signal },
+  );
+
+  // ---- The worker: one per page, made on the first run.
+  let worker: Worker | null = null;
+  let waiting: ((m: MusicMessage) => void) | null = null;
+  let running = '';
+  const onMessage = (e: MessageEvent<MusicMessage>) => {
+    const m = e.data;
+    if (m.type === 'progress') {
+      const mb = (b: number) => (b / 2 ** 20).toFixed(0);
+      if (m.stage === 'download') showHud(fill(cfg.status.download, { n: mb(m.loaded), t: m.total ? mb(m.total) : '?' }), m.total ? m.loaded / m.total : null);
+      else if (m.stage === 'prepare') showHud(cfg.status.prepare, null);
+      else showHud(fill(running, { n: m.loaded, t: m.total }), m.total ? m.loaded / m.total : 0);
+      return;
+    }
+    if (m.id !== job) return;
+    waiting?.(m);
+  };
+  const ask = (req: MusicRequest, transfer: Transferable[] = []) =>
+    new Promise<MusicMessage>((resolve) => {
+      if (!worker) {
+        worker = new MusicWorker();
+        worker.addEventListener('message', onMessage);
+        worker.addEventListener('error', (e) => waiting?.({ type: 'error', id: job, message: e.message || 'worker failed', memory: false }));
+      }
+      waiting = resolve;
+      worker.postMessage(req, transfer);
+    });
+
+  const setBusy = (on: boolean) => {
+    busy = on;
+    opts.onBusy(on);
+    runBtn.disabled = on || !buffers.mix;
+    fileInput.disabled = on;
+    sampleBtn.disabled = on;
+    root.querySelectorAll<HTMLInputElement>('[data-music-stem]').forEach((r) => (r.disabled = on));
+    drop.classList.toggle('is-disabled', on);
+    if (on) begin('music');
+    else end();
+    showResults();
+  };
+  const fail = (err: unknown) => {
+    const e = err as Error & { memory?: boolean };
+    say(e.memory ? cfg.status.tooBig : fill(cfg.status.failed, { n: e.message }), 'error');
+  };
+
+  // ---- Separation: the chosen part, and the rest as what is left of the mix.
+  const separateNow = async () => {
+    if (!buffers.mix || busy) return;
+    pause();
+    const stem = chosenStem();
+    const mine = ++job;
+    setBusy(true);
+    setState('busy');
+    say('');
+    running = t.separating;
+    showHud(fill(running, { n: 0, t: '…' }), 0);
+    const mix = buffers.mix;
+    try {
+      const left = mix.getChannelData(0).slice();
+      const right = (mix.numberOfChannels > 1 ? mix.getChannelData(1) : mix.getChannelData(0)).slice();
+      const res = await ask({ type: 'separate', id: mine, model: models[stem], left, right }, [left.buffer, right.buffer]);
+      if (res.type === 'error') throw Object.assign(new Error(res.message), { memory: res.memory });
+      if (res.type !== 'separated') return;
+      const ac = audio();
+      const stemBuf = ac.createBuffer(2, mix.length, RATE);
+      const restBuf = ac.createBuffer(2, mix.length, RATE);
+      stemBuf.copyToChannel(res.left, 0);
+      stemBuf.copyToChannel(res.right, 1);
+      for (let c = 0; c < 2; c++) {
+        const m = mix.getChannelData(Math.min(c, mix.numberOfChannels - 1));
+        const s = c === 0 ? res.left : res.right;
+        const r = restBuf.getChannelData(c);
+        for (let i = 0; i < m.length; i++) r[i] = m[i] - s[i];
+      }
+      buffers = { mix, stem: stemBuf, rest: restBuf };
+      stemOf = stem;
+      notes = [];
+      say(fill(t.separated, { s: Math.round(mix.duration), t: (res.ms / 1000).toFixed(1) }));
+      runLabel.textContent = t.again;
+      choosePick('stem');
+      root.dispatchEvent(new CustomEvent('music:done'));
+    } catch (err) {
+      fail(err);
+    } finally {
+      setState('ready');
+      setBusy(false);
+      refresh();
+    }
+  };
+
+  // ---- Transcription of the separated part, and a simple synth to hear the notes.
+  const synth = async (list: Note[], seconds: number) => {
+    const off = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
+    const out = off.createGain();
+    out.gain.value = 0.5;
+    out.connect(off.destination);
+    for (const [s, e, p, a] of list) {
+      const osc = off.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = 440 * 2 ** ((p - 69) / 12);
+      const env = off.createGain();
+      const peak = 0.12 + 0.3 * Math.min(1, a);
+      const end = Math.max(s + 0.06, e);
+      env.gain.setValueAtTime(0, s);
+      env.gain.linearRampToValueAtTime(peak, s + 0.008);
+      env.gain.setTargetAtTime(peak * 0.6, s + 0.008, 0.15);
+      env.gain.setTargetAtTime(0, end, 0.04);
+      osc.connect(env).connect(out);
+      osc.start(s);
+      osc.stop(Math.min(seconds, end + 0.3));
+    }
+    return off.startRendering();
+  };
+  const transcribe = async () => {
+    const stemBuf = buffers.stem;
+    if (!stemBuf || !stemOf || busy || stemOf === 'drums') return;
+    pause();
+    const mine = ++job;
+    setBusy(true);
+    setState('busy');
+    say('');
+    running = t.transcribing;
+    showHud(fill(running, { n: 0, t: '…' }), 0);
+    try {
+      // Mono at 22.05 kHz, as Basic Pitch takes it: the browser downmixes and resamples.
+      const off = new OfflineAudioContext(1, Math.ceil(stemBuf.length / 2), 22050);
+      const src = off.createBufferSource();
+      src.buffer = stemBuf;
+      src.connect(off.destination);
+      src.start();
+      const mono = (await off.startRendering()).getChannelData(0).slice();
+      const res = await ask({ type: 'transcribe', id: mine, model: basicPitch, audio: mono }, [mono.buffer]);
+      if (res.type === 'error') throw Object.assign(new Error(res.message), { memory: res.memory });
+      if (res.type !== 'notes') return;
+      notes = res.notes;
+      if (!notes.length) {
+        say(t.noNotes);
+        delete buffers.midi;
+      } else {
+        buffers.midi = await synth(notes, stemBuf.duration);
+        say(fill(t.notes, { n: notes.length, t: (res.ms / 1000).toFixed(1) }));
+        choosePick('midi');
+      }
+    } catch (err) {
+      fail(err);
+    } finally {
+      setState('ready');
+      setBusy(false);
+      refresh();
+    }
+  };
+
+  // ---- Choosing a song. Nothing runs until the run button.
+  const resetResults = () => {
+    pause();
+    pausedAt = 0;
+    buffers = {};
+    stemOf = null;
+    notes = [];
+    pick = 'mix';
+    peaks.clear();
+    runLabel.textContent = t.run[chosenStem()] ?? '';
+  };
+  let picking = 0;
+  const choose = async (file: Blob, fileName: string, fromSample: boolean) => {
+    if (busy) return;
+    const mine = ++picking;
+    resetResults();
+    player.hidden = true;
+    showResults();
+    sampleBtn.setAttribute('aria-pressed', String(fromSample));
+    setState('busy');
+    showHud(t.decoding, null);
+    say('');
+    try {
+      const decoded = await audio().decodeAudioData(await file.arrayBuffer());
+      if (mine !== picking) return;
+      const limit = isMobile() ? cfg.maxSecondsMobile : cfg.maxSeconds;
+      let buf = decoded;
+      if (decoded.duration > limit + 0.5) {
+        buf = audio().createBuffer(decoded.numberOfChannels, Math.round(limit * RATE), RATE);
+        for (let c = 0; c < decoded.numberOfChannels; c++) buf.copyToChannel(decoded.getChannelData(c).subarray(0, buf.length), c);
+        say(fill(t.limit, { n: limit }));
+      }
+      buffers = { mix: buf };
+      name = fileName.replace(/\.[^.]+$/, '') || 'song';
+      seek.max = String(Math.round(buf.duration * 10));
+      player.hidden = false;
+      runBtn.disabled = false;
+      setState('ready');
+      refresh();
+    } catch {
+      if (mine !== picking) return;
+      buffers = {};
+      runBtn.disabled = true;
+      setState('empty');
+      say(t.notAudio, 'error');
+    }
+  };
+
+  sampleBtn.addEventListener(
+    'click',
+    async () => {
+      if (busy) return;
+      try {
+        const blob = await (await fetch(cfg.sample)).blob();
+        await choose(blob, cfg.sample.split('/').pop()!, true);
+      } catch {
+        say(t.notAudio, 'error');
+      }
+    },
+    { signal },
+  );
+  fileInput.addEventListener(
+    'change',
+    () => {
+      const f = fileInput.files?.[0];
+      if (f) void choose(f, f.name, false);
+    },
+    { signal },
+  );
+  drop.addEventListener(
+    'dragover',
+    (e) => {
+      e.preventDefault();
+      if (!busy) drop.classList.add('is-over');
+    },
+    { signal },
+  );
+  drop.addEventListener('dragleave', () => drop.classList.remove('is-over'), { signal });
+  drop.addEventListener(
+    'drop',
+    (e) => {
+      e.preventDefault();
+      drop.classList.remove('is-over');
+      const f = e.dataTransfer?.files[0];
+      if (f && !busy) void choose(f, f.name, false);
+    },
+    { signal },
+  );
+  // Another part: the song stays, ready to separate again.
+  root.querySelectorAll<HTMLInputElement>('[data-music-stem]').forEach((r) =>
+    r.addEventListener(
+      'change',
+      () => {
+        if (!r.checked) return;
+        runLabel.textContent = stemOf === r.value ? t.again : t.run[r.value as Stem];
+        showResults();
+      },
+      { signal },
+    ),
+  );
+  runBtn.addEventListener('click', separateNow, { signal });
+  noteBtn.addEventListener('click', transcribe, { signal });
+  signal.addEventListener('abort', () => {
+    pause();
+    if (busy) end(); // leaving the page mid-run is not a crash
+    worker?.terminate();
+    void ctx?.close();
+  });
+
+  runLabel.textContent = t.run[chosenStem()];
+  showResults();
+  /** Called when the reader leaves this tool: playback stops, the result stays. */
+  return {
+    leave: pause,
+    isBusy: () => busy,
+    /** The panel just became visible: canvases can measure themselves now. */
+    show: () => requestAnimationFrame(refresh),
+  };
+}

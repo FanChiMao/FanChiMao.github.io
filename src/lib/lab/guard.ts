@@ -6,11 +6,11 @@
  *   1  tiles everywhere, and fp32 maths instead of shader-f16
  *   2  the processor (WebAssembly), still in tiles
  *
- * A level is kept per tool family ('restore', 'track') in localStorage, which lives outside the
+ * A level is kept per tool family ('restore', 'track', 'music') in localStorage, which lives outside the
  * page's own process and so survives the crash. `?safe=0|1|2` sets it by hand (0 resets it).
  */
 export type Mode = { level: number; tile?: number; noF16: boolean; cpu: boolean };
-export type Scope = 'restore' | 'track';
+export type Scope = 'restore' | 'track' | 'music';
 
 const KEY = 'ailab:guard';
 type State = { running: Scope | null; levels: Partial<Record<Scope, number>> };
@@ -42,7 +42,7 @@ export function recover(): Scope | null {
   if (crashed) s.levels[crashed] = Math.min(2, (s.levels[crashed] ?? 0) + 1);
   s.running = null;
   const forced = new URLSearchParams(location.search).get('safe');
-  if (forced !== null && /^[012]$/.test(forced)) s.levels = { restore: Number(forced), track: Number(forced) };
+  if (forced !== null && /^[012]$/.test(forced)) s.levels = { restore: Number(forced), track: Number(forced), music: Number(forced) };
   write(s);
   // Leaving the page mid-run is not a crash: only a page that never got to say goodbye counts.
   addEventListener('pagehide', () => {

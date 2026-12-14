@@ -3,6 +3,7 @@ title: 'CyberAudio：從一首歌自動產生分軌和樂譜'
 description: 'Intel DevCup 2022 第三名作品。把任意一首歌分離成人聲、鼓、貝斯和其他樂器，再轉錄成 MIDI 和樂譜。這篇介紹音源分離模型 Open-Unmix、音樂轉錄模型 Basic Pitch，以及怎麼用 OpenVINO 讓它們在筆電 CPU 上跑得夠快。'
 date: '2026-12-14'
 topic: 'audio'
+lab: 'music'
 tags: ['音源分離', '音樂轉錄', 'OpenVINO', '競賽解讀']
 cover: ./images/cover.png
 coverAlt: 'CyberAudio 架構圖：歌曲波形經過音源分離模型分成人聲、鼓、貝斯和其他四軌，再經過音樂轉錄模型產生 MIDI 和樂譜'

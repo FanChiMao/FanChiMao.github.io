@@ -38,3 +38,16 @@ export type TrackMessage =
   | { type: 'ready'; id: number }
   | { type: 'frame'; id: number; index: number; boxes: TrackBox[]; ms: number }
   | { type: 'error'; id: number; message: string; memory: boolean };
+
+/** Messages between the music tool (separation, then transcription) and its worker. */
+export type MusicRequest =
+  /** One target out of a 44.1 kHz stereo mix; `model` is that target's Open-Unmix file. */
+  | { type: 'separate'; id: number; model: string; left: Float32Array<ArrayBuffer>; right: Float32Array<ArrayBuffer> }
+  /** Notes from 22.05 kHz mono audio with Basic Pitch. */
+  | { type: 'transcribe'; id: number; model: string; audio: Float32Array<ArrayBuffer> };
+
+export type MusicMessage =
+  | { type: 'progress'; stage: 'download' | 'prepare' | 'run'; loaded: number; total: number }
+  | { type: 'separated'; id: number; left: Float32Array<ArrayBuffer>; right: Float32Array<ArrayBuffer>; ms: number }
+  | { type: 'notes'; id: number; notes: [number, number, number, number][]; ms: number }
+  | { type: 'error'; id: number; message: string; memory: boolean };

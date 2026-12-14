@@ -3,6 +3,7 @@ title: 'CyberAudio: Separated Tracks and Sheet Music from Any Song'
 description: 'Our 3rd-place entry at Intel DevCup 2022 splits any song into vocals, drums, bass and other instruments, then transcribes them to MIDI and sheet music. A look at the Open-Unmix separation model, the Basic Pitch transcription model, and running both fast on a laptop CPU with OpenVINO.'
 date: '2026-12-14'
 topic: 'audio'
+lab: 'music'
 tags: ['Source Separation', 'Music Transcription', 'OpenVINO', 'Competition']
 cover: ./images/cover.png
 coverAlt: 'CyberAudio architecture: a song waveform goes through a source separation model into vocals, drums, bass and other, then a transcription model produces MIDI and sheet music'

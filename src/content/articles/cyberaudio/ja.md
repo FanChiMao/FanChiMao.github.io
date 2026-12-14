@@ -3,6 +3,7 @@ title: 'CyberAudio：1 曲からパート別の音源と楽譜を自動生成す
 description: 'Intel DevCup 2022 で 3 位になった作品です。任意の曲をボーカル、ドラム、ベース、その他の楽器に分離し、MIDI と楽譜に変換します。音源分離モデル Open-Unmix、自動採譜モデル Basic Pitch、そして OpenVINO でノート PC の CPU でも十分速く動かした方法を紹介します。'
 date: '2026-12-14'
 topic: 'audio'
+lab: 'music'
 tags: ['音源分離', '自動採譜', 'OpenVINO', 'コンペ解説']
 cover: ./images/cover.png
 coverAlt: 'CyberAudio の構成図：曲の波形を音源分離モデルでボーカル、ドラム、ベース、その他の 4 トラックに分け、採譜モデルで MIDI と楽譜を生成する'

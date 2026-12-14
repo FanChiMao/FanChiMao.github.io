@@ -25,7 +25,7 @@ export const GET: APIRoute = async ({ site: origin }) => {
   const patents = byOrder(await getCollection('patents'));
   const lab = labUi.en;
   const articles = await articlesIn('en');
-  const tools: ToolKey[] = ['brighten', 'dehaze', 'denoise', 'derain', 'deblur', 'retouch', 'track'];
+  const tools: ToolKey[] = ['brighten', 'dehaze', 'denoise', 'derain', 'deblur', 'retouch', 'track', 'music'];
 
   const lines = [
     `# ${site.name} (${site.nameZh}, Jonathan Fan)`,

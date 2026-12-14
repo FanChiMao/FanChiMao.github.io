@@ -1,6 +1,6 @@
 import type { Locale } from './ui';
 
-export type ToolKey = 'brighten' | 'dehaze' | 'denoise' | 'derain' | 'deblur' | 'retouch' | 'track';
+export type ToolKey = 'brighten' | 'dehaze' | 'denoise' | 'derain' | 'deblur' | 'retouch' | 'track' | 'music';
 /** The tools whose models run in the page today. */
 export type RunKey = 'brighten' | 'dehaze' | 'denoise' | 'derain' | 'deblur' | 'retouch';
 /** Every model that runs; a tool can offer several. */
@@ -14,6 +14,8 @@ export type ModelId = 'hwmnet-lol' | 'cmfnet-dehaze' | 'cmfnet-deraindrop' | 'sr
   | 'thesis-rainstreak'
   | 'thesis-deblur'
   | 'thesis-retouch';
+
+export type MusicStem = 'vocals' | 'drums' | 'bass' | 'other';
 
 interface LabUi {
   meta: { title: string; description: string };
@@ -75,6 +77,39 @@ interface LabUi {
     limit: string;
     noCars: string;
   };
+  /** The music tool: a song in, one part separated out, then that part as MIDI notes. */
+  music: {
+    lead: string;
+    competition: string;
+    article: string;
+    part: string;
+    parts: Record<MusicStem, string>;
+    /** The mix without that part. */
+    rest: Record<MusicStem, string>;
+    run: Record<MusicStem, string>;
+    song: string;
+    pick: string;
+    drop: string;
+    sample: string;
+    credit: string;
+    again: string;
+    transcribe: string;
+    drums: string;
+    decoding: string;
+    separating: string;
+    transcribing: string;
+    listen: string;
+    mix: string;
+    midi: string;
+    play: string;
+    pause: string;
+    notAudio: string;
+    limit: string;
+    separated: string;
+    notes: string;
+    noNotes: string;
+    save: string;
+  };
   /** Per model: one line on what it is and what it was trained on. */
   models: Record<ModelId, string>;
   /** Runtime messages, read by the page script. `{n}` placeholders are filled in there. */
@@ -100,7 +135,7 @@ interface LabUi {
 const en: LabUi = {
   meta: {
     title: 'AI Lab',
-    description: 'Try my image restoration and vehicle tracking models live: brighten, dehaze, denoise, derain, deblur and retouch photos, or track cars in low-frame-rate video. Runs on your device with WebGPU; nothing is uploaded.',
+    description: 'Try my image restoration, vehicle tracking and music models live: brighten, dehaze, denoise, derain, deblur and retouch photos, track cars in low-frame-rate video, or separate a song into parts and transcribe them to MIDI. Runs on your device; nothing is uploaded.',
   },
   kicker: '52Hz AI Lab',
   title: 'AI Lab',
@@ -113,6 +148,7 @@ const en: LabUi = {
     deblur: { name: 'Deblur', desc: 'Sharpens photos smeared by camera shake or moving subjects.' },
     retouch: { name: 'Auto Retouch', desc: 'Adjusts a photo’s color and contrast the way a photo editor would.' },
     track: { name: 'Vehicle Tracking', desc: 'Finds every car in traffic-camera footage and keeps the same number on it from frame to frame.' },
+    music: { name: 'Music Separation', desc: 'Pulls the vocals, drums, bass or other instruments out of a song, then writes that part down as MIDI notes.' },
   },
   poweredBy: 'Model',
   open: 'Try it',
@@ -168,6 +204,52 @@ const en: LabUi = {
     limit: 'Only the first {n} s of the video are tracked.',
     noCars: 'No cars found in this frame.',
   },
+  music: {
+    lead: 'From CyberAudio, our 3rd-place entry at Intel DevCup 2022: Open-Unmix pulls one part out of a song, then Basic Pitch writes that part down as MIDI notes.',
+    competition: 'Competition',
+    article: 'Article',
+    part: 'Part to separate',
+    parts: {
+      vocals: 'Vocals',
+      drums: 'Drums',
+      bass: 'Bass',
+      other: 'Other instruments',
+    },
+    rest: {
+      vocals: 'Without vocals',
+      drums: 'Without drums',
+      bass: 'Without bass',
+      other: 'Vocals, drums and bass',
+    },
+    run: {
+      vocals: 'Separate vocals',
+      drums: 'Separate drums',
+      bass: 'Separate bass',
+      other: 'Separate other instruments',
+    },
+    song: 'Song',
+    pick: 'Choose a song',
+    drop: 'or drop one here',
+    sample: 'The Basics, “Time Poor” · 30 s (CC BY 3.0)',
+    credit: 'Sample: a 30 s excerpt of “Time Poor” by The Basics, from Wikimedia Commons',
+    again: 'Separate again',
+    transcribe: 'Transcribe to MIDI',
+    drums: 'Drums have no pitch to write down, so they cannot be transcribed.',
+    decoding: 'Reading the song…',
+    separating: 'Separating… {n} / {t}',
+    transcribing: 'Writing notes… {n} / {t}',
+    listen: 'Listen to',
+    mix: 'Original',
+    midi: 'MIDI notes',
+    play: 'Play',
+    pause: 'Pause',
+    notAudio: 'This file is not audio the browser can play.',
+    limit: 'The song is long, so only the first {n} s are used.',
+    separated: 'Separated {s} s of audio in {t} s.',
+    notes: 'Found {n} notes in {t} s.',
+    noNotes: 'No notes found in this part.',
+    save: 'Download',
+  },
   models: {
     'hwmnet-lol': 'HWMNet, my low-light enhancement network (ICIP 2022), trained on the LOL dataset.',
     'cmfnet-dehaze': 'CMFNet, my multi-branch restoration network (ICIP 2023), in its version trained on O-HAZE outdoor haze.',
@@ -203,8 +285,9 @@ const en: LabUi = {
       "PyTorch models exported to ONNX and run by ONNX Runtime Web inside a Web Worker, so the page stays responsive.",
       "With WebGPU the model runs on your graphics card. If the GPU supports shader-f16, weights and math are fp16 (reductions and softmax stay fp32 for accuracy); otherwise a copy with fp16 weights and fp32 math is used.",
       "Without WebGPU it falls back to WebAssembly on the CPU, with that same fp16 weight, fp32 math copy.",
-      "Models download once from a CDN and stay in your browser's Cache Storage; your photos and videos never leave the device.",
+      "Models download once from a CDN and stay in your browser's Cache Storage; your photos, videos and songs never leave the device.",
       "Models with a fixed input size (SUNet), and every model on phones and tablets, process the photo in overlapping tiles blended back together; tracking runs detection, appearance features and Hungarian matching frame by frame.",
+      "The music tool always runs on the processor: Open-Unmix is built on LSTMs, which WebGPU cannot run, and passing them back and forth is slower than staying on the CPU. Songs go through in 10 s chunks with 1 s of context on each side.",
     ],
   },
 };
@@ -212,7 +295,7 @@ const en: LabUi = {
 const zhTw: LabUi = {
   meta: {
     title: 'AI 實驗室',
-    description: '線上試用我設計的影像修復與車輛追蹤模型：暗光提亮、去霧、去噪、去雨、去模糊、自動修圖，以及低幀率影片的車輛追蹤。透過 WebGPU 在你的裝置上推論，照片與影片不會上傳。',
+    description: '線上試用我設計的影像修復、車輛追蹤與音樂模型：暗光提亮、去霧、去噪、去雨、去模糊、自動修圖、低幀率影片的車輛追蹤，以及把歌曲分離成各聲部並轉成 MIDI。在你的裝置上推論，照片、影片與音檔都不會上傳。',
   },
   kicker: '52Hz AI Lab',
   title: 'AI 實驗室',
@@ -225,6 +308,7 @@ const zhTw: LabUi = {
     deblur: { name: '去模糊', desc: '修正手震或移動物體造成的模糊，讓照片變清楚。' },
     retouch: { name: '自動修圖', desc: '像修圖師一樣，自動調整照片的色調和對比。' },
     track: { name: '車輛追蹤', desc: '找出路口監視器畫面裡的每一台車，並在每一格畫面中標上同一個編號。' },
+    music: { name: '音源分離與轉譜', desc: '從歌曲中分離出人聲、鼓、貝斯或其他樂器，再把這個聲部轉成 MIDI 音符。' },
   },
   poweredBy: '模型',
   open: '試用',
@@ -280,6 +364,52 @@ const zhTw: LabUi = {
     limit: '影片較長，只追蹤前 {n} 秒。',
     noCars: '這一格沒有偵測到車。',
   },
+  music: {
+    lead: '來自我們在 Intel DevCup 2022 拿下第 3 名的 CyberAudio：先用 Open-Unmix 從歌曲中分離出一個聲部，再用 Basic Pitch 把這個聲部轉成 MIDI 音符。',
+    competition: '比賽',
+    article: '技術文章',
+    part: '要分離的聲部',
+    parts: {
+      vocals: '人聲',
+      drums: '鼓',
+      bass: '貝斯',
+      other: '其他樂器',
+    },
+    rest: {
+      vocals: '去人聲（伴奏）',
+      drums: '去鼓',
+      bass: '去貝斯',
+      other: '人聲、鼓與貝斯',
+    },
+    run: {
+      vocals: '分離人聲',
+      drums: '分離鼓',
+      bass: '分離貝斯',
+      other: '分離其他樂器',
+    },
+    song: '歌曲',
+    pick: '選擇歌曲',
+    drop: '或把音檔拖曳到這裡',
+    sample: 'The Basics《Time Poor》· 30 秒（CC BY 3.0）',
+    credit: '範例歌曲：The Basics《Time Poor》節錄 30 秒，來自 Wikimedia Commons',
+    again: '再分離一次',
+    transcribe: '轉成 MIDI',
+    drums: '鼓沒有音高可以記譜，所以無法轉譜。',
+    decoding: '讀取歌曲中…',
+    separating: '分離中… {n} / {t}',
+    transcribing: '轉譜中… {n} / {t}',
+    listen: '聆聽',
+    mix: '原曲',
+    midi: 'MIDI 音符',
+    play: '播放',
+    pause: '暫停',
+    notAudio: '這個檔案不是瀏覽器能播放的音訊。',
+    limit: '歌曲較長，只使用前 {n} 秒。',
+    separated: '已分離 {s} 秒的音訊，花了 {t} 秒。',
+    notes: '找到 {n} 個音符，花了 {t} 秒。',
+    noNotes: '這個聲部沒有找到音符。',
+    save: '下載',
+  },
   models: {
     'hwmnet-lol': 'HWMNet 是我的低光影像增強網路（ICIP 2022），以 LOL 資料集訓練。',
     'cmfnet-dehaze': 'CMFNet 是我的多分支影像修復網路（ICIP 2023），這個版本以 O-HAZE 戶外霧霾資料集訓練。',
@@ -307,7 +437,7 @@ const zhTw: LabUi = {
     crashed: '上次執行時頁面被關閉了（多半是記憶體不足），現在改成切小塊執行。',
     crashedCpu: '頁面執行時又被關閉了，現在改用處理器執行：比較慢，但比較穩定。',
   },
-  chips: { local: '在本機執行', private: '不會上傳照片', open: '開放原始碼' },
+  chips: { local: '在本機執行', private: '不會上傳檔案', open: '開放原始碼' },
   mobileNote: '建議使用電腦瀏覽。手機能給模型的記憶體有限，執行可能較慢，或被瀏覽器強制關閉頁面。',
   how: {
     summary: "技術原理",
@@ -315,8 +445,9 @@ const zhTw: LabUi = {
       "PyTorch 模型匯出成 ONNX，由 ONNX Runtime Web 在 Web Worker 中執行，推論時頁面不會卡住。",
       "支援 WebGPU 時直接用你的顯示卡運算。GPU 支援 shader-f16 就以 fp16 權重與運算執行（加總與 softmax 保留 fp32 以維持精度），否則改用 fp16 儲存權重、fp32 運算的版本。",
       "不支援 WebGPU 時改用 CPU 上的 WebAssembly，同樣載入 fp16 權重、fp32 運算的版本。",
-      "模型只從 CDN 下載一次，之後存在瀏覽器的 Cache Storage；照片與影片全程不會離開你的裝置。",
+      "模型只從 CDN 下載一次，之後存在瀏覽器的 Cache Storage；照片、影片與音檔全程不會離開你的裝置。",
       "輸入尺寸固定的模型（SUNet），以及在手機和平板上的所有模型，都會把照片切成互相重疊的小塊，處理後再融合；車輛追蹤則逐格執行偵測、外觀特徵擷取與匈牙利演算法配對。",
+      "音源分離固定在 CPU 上執行：Open-Unmix 以 LSTM 為主，WebGPU 無法執行，來回搬移資料反而比直接用處理器慢。歌曲會切成 10 秒一段，前後各多看 1 秒。",
     ],
   },
 };
@@ -324,7 +455,7 @@ const zhTw: LabUi = {
 const zhCn: LabUi = {
   meta: {
     title: 'AI 实验室',
-    description: '在线试用我设计的图像修复与车辆追踪模型：暗光增强、去雾、去噪、去雨、去模糊、自动修图，以及低帧率视频的车辆追踪。通过 WebGPU 在你的设备上推理，照片与视频不会上传。',
+    description: '在线试用我设计的图像修复、车辆追踪与音乐模型：暗光增强、去雾、去噪、去雨、去模糊、自动修图、低帧率视频的车辆追踪，以及把歌曲分离成各声部并转成 MIDI。在你的设备上推理，照片、视频与音频都不会上传。',
   },
   kicker: '52Hz AI Lab',
   title: 'AI 实验室',
@@ -337,6 +468,7 @@ const zhCn: LabUi = {
     deblur: { name: '去模糊', desc: '修正手抖或移动物体造成的模糊，让照片变清晰。' },
     retouch: { name: '自动修图', desc: '像修图师一样，自动调整照片的色调和对比度。' },
     track: { name: '车辆追踪', desc: '找出路口监控画面里的每一辆车，并在每一帧画面中标上同一个编号。' },
+    music: { name: '音源分离与转谱', desc: '从歌曲中分离出人声、鼓、贝斯或其他乐器，再把这个声部转成 MIDI 音符。' },
   },
   poweredBy: '模型',
   open: '试用',
@@ -392,6 +524,52 @@ const zhCn: LabUi = {
     limit: '视频较长，只追踪前 {n} 秒。',
     noCars: '这一帧没有检测到车。',
   },
+  music: {
+    lead: '来自我们在 Intel DevCup 2022 获得第 3 名的 CyberAudio：先用 Open-Unmix 从歌曲中分离出一个声部，再用 Basic Pitch 把这个声部转成 MIDI 音符。',
+    competition: '比赛',
+    article: '技术文章',
+    part: '要分离的声部',
+    parts: {
+      vocals: '人声',
+      drums: '鼓',
+      bass: '贝斯',
+      other: '其他乐器',
+    },
+    rest: {
+      vocals: '去人声（伴奏）',
+      drums: '去鼓',
+      bass: '去贝斯',
+      other: '人声、鼓与贝斯',
+    },
+    run: {
+      vocals: '分离人声',
+      drums: '分离鼓',
+      bass: '分离贝斯',
+      other: '分离其他乐器',
+    },
+    song: '歌曲',
+    pick: '选择歌曲',
+    drop: '或把音频文件拖到这里',
+    sample: 'The Basics《Time Poor》· 30 秒（CC BY 3.0）',
+    credit: '示例歌曲：The Basics《Time Poor》节选 30 秒，来自 Wikimedia Commons',
+    again: '再分离一次',
+    transcribe: '转成 MIDI',
+    drums: '鼓没有音高可以记谱，所以无法转谱。',
+    decoding: '读取歌曲中…',
+    separating: '分离中… {n} / {t}',
+    transcribing: '转谱中… {n} / {t}',
+    listen: '聆听',
+    mix: '原曲',
+    midi: 'MIDI 音符',
+    play: '播放',
+    pause: '暂停',
+    notAudio: '这个文件不是浏览器能播放的音频。',
+    limit: '歌曲较长，只使用前 {n} 秒。',
+    separated: '已分离 {s} 秒的音频，用时 {t} 秒。',
+    notes: '找到 {n} 个音符，用时 {t} 秒。',
+    noNotes: '这个声部没有找到音符。',
+    save: '下载',
+  },
   models: {
     'hwmnet-lol': 'HWMNet 是我的低光图像增强网络（ICIP 2022），以 LOL 数据集训练。',
     'cmfnet-dehaze': 'CMFNet 是我的多分支图像修复网络（ICIP 2023），这个版本以 O-HAZE 户外雾霾数据集训练。',
@@ -419,7 +597,7 @@ const zhCn: LabUi = {
     crashed: '上次运行时页面被关闭了（多半是内存不足），现在改为切小块运行。',
     crashedCpu: '页面运行时又被关闭了，现在改用处理器运行：比较慢，但更稳定。',
   },
-  chips: { local: '在本机运行', private: '不会上传照片', open: '开源' },
+  chips: { local: '在本机运行', private: '不会上传文件', open: '开源' },
   mobileNote: '建议使用电脑浏览。手机能给模型的内存有限，运行可能较慢，或被浏览器强制关闭页面。',
   how: {
     summary: "技术原理",
@@ -427,8 +605,9 @@ const zhCn: LabUi = {
       "PyTorch 模型导出为 ONNX，由 ONNX Runtime Web 在 Web Worker 中运行，推理时页面不会卡顿。",
       "支持 WebGPU 时直接用你的显卡运算。GPU 支持 shader-f16 就以 fp16 权重与运算执行（求和与 softmax 保留 fp32 以维持精度），否则改用 fp16 存储权重、fp32 运算的版本。",
       "不支持 WebGPU 时改用 CPU 上的 WebAssembly，同样加载 fp16 权重、fp32 运算的版本。",
-      "模型只从 CDN 下载一次，之后存在浏览器的 Cache Storage；照片与视频全程不会离开你的设备。",
+      "模型只从 CDN 下载一次，之后存在浏览器的 Cache Storage；照片、视频与音频全程不会离开你的设备。",
       "输入尺寸固定的模型（SUNet），以及在手机和平板上的所有模型，都会把照片切成互相重叠的小块，处理后再融合；车辆追踪则逐帧执行检测、外观特征提取与匈牙利算法匹配。",
+      "音源分离固定在 CPU 上运行：Open-Unmix 以 LSTM 为主，WebGPU 无法运行，来回搬运数据反而比直接用处理器慢。歌曲会切成 10 秒一段，前后各多看 1 秒。",
     ],
   },
 };
@@ -436,7 +615,7 @@ const zhCn: LabUi = {
 const ja: LabUi = {
   meta: {
     title: 'AI ラボ',
-    description: '私が設計した画像復元と車両追跡のモデルをその場で試せます。暗所補正、霧除去、ノイズ除去、雨除去、ブレ補正、自動レタッチ、低フレームレート動画の車両追跡。WebGPU で端末上で推論し、写真や動画はアップロードされません。',
+    description: '私が設計した画像復元、車両追跡、音楽のモデルをその場で試せます。暗所補正、霧除去、ノイズ除去、雨除去、ブレ補正、自動レタッチ、低フレームレート動画の車両追跡、曲のパート分離と MIDI への採譜。端末上で推論し、写真、動画、音声はアップロードされません。',
   },
   kicker: '52Hz AI Lab',
   title: 'AI ラボ',
@@ -449,6 +628,7 @@ const ja: LabUi = {
     deblur: { name: 'ブレ除去', desc: '手ぶれや被写体の動きでぼやけた写真をくっきりさせます。' },
     retouch: { name: '自動レタッチ', desc: 'レタッチャーのように、写真の色味とコントラストを自動で整えます。' },
     track: { name: '車両追跡', desc: '交差点カメラの映像から車をすべて見つけ、フレームをまたいで同じ番号を付け続けます。' },
+    music: { name: '音源分離と採譜', desc: '曲からボーカル、ドラム、ベース、その他の楽器を分離し、そのパートを MIDI の音符にします。' },
   },
   poweredBy: 'モデル',
   open: '試す',
@@ -504,6 +684,52 @@ const ja: LabUi = {
     limit: '動画が長いため、最初の {n} 秒だけ追跡します。',
     noCars: 'このフレームでは車が見つかりませんでした。',
   },
+  music: {
+    lead: 'Intel DevCup 2022 で 3 位になった CyberAudio から：Open-Unmix で曲から 1 つのパートを分離し、Basic Pitch でそのパートを MIDI の音符にします。',
+    competition: 'コンペ',
+    article: '技術記事',
+    part: '分離するパート',
+    parts: {
+      vocals: 'ボーカル',
+      drums: 'ドラム',
+      bass: 'ベース',
+      other: 'その他の楽器',
+    },
+    rest: {
+      vocals: 'ボーカルなし（伴奏）',
+      drums: 'ドラムなし',
+      bass: 'ベースなし',
+      other: 'ボーカル・ドラム・ベース',
+    },
+    run: {
+      vocals: 'ボーカルを分離',
+      drums: 'ドラムを分離',
+      bass: 'ベースを分離',
+      other: 'その他の楽器を分離',
+    },
+    song: '曲',
+    pick: '曲を選ぶ',
+    drop: 'またはここにドロップ',
+    sample: 'The Basics「Time Poor」· 30 秒（CC BY 3.0）',
+    credit: 'サンプル曲：The Basics「Time Poor」の 30 秒抜粋、Wikimedia Commons より',
+    again: 'もう一度分離',
+    transcribe: 'MIDI に変換',
+    drums: 'ドラムには書き取る音高がないため、採譜できません。',
+    decoding: '曲を読み込み中…',
+    separating: '分離中… {n} / {t}',
+    transcribing: '採譜中… {n} / {t}',
+    listen: '聴く',
+    mix: '原曲',
+    midi: 'MIDI の音符',
+    play: '再生',
+    pause: '一時停止',
+    notAudio: 'このファイルはブラウザで再生できる音声ではありません。',
+    limit: '曲が長いため、最初の {n} 秒だけ使います。',
+    separated: '{s} 秒の音声を {t} 秒で分離しました。',
+    notes: '{t} 秒で {n} 個の音符が見つかりました。',
+    noNotes: 'このパートでは音符が見つかりませんでした。',
+    save: 'ダウンロード',
+  },
   models: {
     'hwmnet-lol': 'HWMNet は私が開発した低照度画像補正ネットワークです（ICIP 2022、LOL データセットで学習）。',
     'cmfnet-dehaze': 'CMFNet は私のマルチブランチ画像復元ネットワークです（ICIP 2023、屋外の霧データセット O-HAZE で学習）。',
@@ -539,8 +765,9 @@ const ja: LabUi = {
       "PyTorch モデルを ONNX に書き出し、ONNX Runtime Web が Web Worker 内で実行するため、推論中もページは固まりません。",
       "WebGPU 対応環境ではグラフィックカードで計算します。GPU が shader-f16 に対応していれば重みと演算を fp16 で行い（総和や softmax は精度のため fp32）、非対応なら重みは fp16、演算は fp32 の版を使います。",
       "WebGPU 非対応の場合は CPU 上の WebAssembly に切り替え、同じく重み fp16、演算 fp32 の版を使います。",
-      "モデルは CDN から一度だけダウンロードされ、ブラウザの Cache Storage に保存されます。写真や動画が端末の外に出ることはありません。",
+      "モデルは CDN から一度だけダウンロードされ、ブラウザの Cache Storage に保存されます。写真、動画、音声が端末の外に出ることはありません。",
       "入力サイズが固定のモデル（SUNet）と、スマートフォンやタブレットでのすべてのモデルは、写真を重なり合うタイルに分けて処理し、つなぎ合わせます。車両追跡ではフレームごとに検出、外観特徴の抽出、ハンガリアン法による対応付けを行います。",
+      "音源分離は常に CPU で実行します。Open-Unmix は LSTM が中心で WebGPU では実行できず、データを行き来させるより CPU だけで処理するほうが速いためです。曲は 10 秒ごとに区切り、前後 1 秒ずつ余分に見て処理します。",
     ],
   },
 };
