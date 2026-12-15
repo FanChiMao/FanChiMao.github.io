@@ -9,7 +9,7 @@ import { duration, Progress } from './progress';
 
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('mock')) (await import('./dev-mock')).installMock();
 
-type Names = { badges: Record<string, string>; posts: Record<string, string>; albums: string[]; nextAlbumOrder: number };
+type Names = { articles: Record<string, string>; tools: Record<string, string>; badges: Record<string, string>; posts: Record<string, string>; albums: string[]; nextAlbumOrder: number };
 const names: Names = JSON.parse(document.getElementById('admin-data')!.textContent!);
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!;
 const $$ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => [...root.querySelectorAll<T>(sel)];
@@ -120,7 +120,27 @@ type Stats = {
   badges: { id: string; n: number }[];
   badgesPerDay: { day: string; n: number }[];
   likes: { id: string; n: number }[];
+  /** Anonymous counters (workers/achievement-stats, POST /v1/hits): all time and the last 30 days. */
+  hits?: { target: string; event: string; n: number; recent: number; ms: number; recentMs: number }[];
 };
+
+/** Hits summed by a key made from the target, per event: { key: { view: {n, recent, ...}, ... } }. */
+function sumHits(rows: NonNullable<Stats['hits']>, key: (target: string) => string | null) {
+  const out = new Map<string, Record<string, { n: number; recent: number; recentMs: number }>>();
+  for (const r of rows) {
+    const k = key(r.target);
+    if (!k) continue;
+    const by = out.get(k) ?? {};
+    const e = (by[r.event] ??= { n: 0, recent: 0, recentMs: 0 });
+    e.n += r.n;
+    e.recent += r.recent;
+    e.recentMs += r.recentMs;
+    out.set(k, by);
+  }
+  return out;
+}
+const MUSIC_STEPS: Record<string, string> = { separate: '分離音軌', transcribe: '轉成樂譜' };
+const share = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '');
 
 /** The last 30 days in Taiwan time, oldest first, with zeros where nothing happened. */
 function last30(rows: { day: string; n: number }[]) {
@@ -148,6 +168,52 @@ async function loadStats() {
       ['徽章解鎖', badgeTotal, `近 30 天 ${s.badgesPerDay.reduce((a, d) => a + d.n, 0)} 次`],
       ['阿桔愛心', likeTotal, `${s.likes.length} 篇貼文有愛心`],
     ];
+    // Popularity: articles by views, tools by runs, models by runs (last 30 days; unknown ids,
+    // e.g. a retired article, are left out).
+    const hits = s.hits ?? [];
+    const arts = sumHits(hits, (t) => (t.startsWith('article:') && names.articles[t.slice(8)] ? t.slice(8) : null));
+    const tools = sumHits(hits, (t) => {
+      const k = t.startsWith('lab:') ? t.slice(4).split('/')[0] : '';
+      return names.tools[k] ? k : null;
+    });
+    const models = sumHits(hits, (t) => (t.startsWith('lab:') && t.includes('/') && names.tools[t.slice(4).split('/')[0]] ? t.slice(4) : null));
+    const recent = (m: typeof arts, ev: string) => [...m.values()].reduce((a, by) => a + (by[ev]?.recent ?? 0), 0);
+    tiles.push(['文章瀏覽', recent(arts, 'view'), `近 30 天，讀完 ${recent(arts, 'read')} 次`]);
+    tiles.push(['模型執行', recent(tools, 'run'), `近 30 天，成功 ${recent(tools, 'done')} 次`]);
+    const byValue = (a: { value: number }, b: { value: number }) => b.value - a.value;
+    bars(
+      $('#chart-articles'),
+      [...arts].map(([slug, by]) => ({ label: names.articles[slug], value: by.view?.recent ?? 0, note: share(by.read?.recent ?? 0, by.view?.recent ?? 0) })).filter((r) => r.value).sort(byValue),
+      '次瀏覽',
+      '近 30 天還沒有瀏覽',
+    );
+    bars(
+      $('#chart-lab'),
+      [...tools]
+        .map(([k, by]) => {
+          const runs = by.run?.recent ?? 0;
+          const done = by.done?.recent ?? 0;
+          return { label: names.tools[k], value: runs, note: `開啟 ${by.open?.recent ?? 0}${runs ? ` · 成功 ${share(done, runs)}` : ''}` };
+        })
+        .filter((r) => r.value || r.note !== '開啟 0')
+        .sort(byValue),
+      '次執行',
+      '近 30 天還沒有人用',
+    );
+    bars(
+      $('#chart-models'),
+      [...models]
+        .map(([id, by]) => {
+          const [tool, model] = id.split('/');
+          const done = by.done?.recent ?? 0;
+          const avg = done ? `${((by.done!.recentMs / done) / 1000).toFixed(1)} 秒` : '';
+          return { label: `${names.tools[tool]} · ${tool === 'music' ? (MUSIC_STEPS[model] ?? model) : model}`, value: by.run?.recent ?? 0, note: avg };
+        })
+        .filter((r) => r.value)
+        .sort(byValue),
+      '次執行',
+      '近 30 天還沒有模型執行',
+    );
     $('#kpis').innerHTML = tiles.map(([k, v, note]) => `<div class="kpi"><span class="kpi__label">${k}</span><strong class="kpi__value">${v.toLocaleString()}</strong><span class="kpi__note">${note}</span></div>`).join('');
     columns($('#chart-explorers'), days, '位新探索者');
     const pct = (n: number) => (s.explorers ? `${((n / s.explorers) * 100).toFixed(n / s.explorers < 0.1 ? 1 : 0)}%` : '');

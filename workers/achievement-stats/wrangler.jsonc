@@ -18,7 +18,9 @@
     { "name": "VISITOR_LIMITER", "namespace_id": "52001", "simple": { "limit": 10, "period": 60 } },
     { "name": "IP_LIMITER", "namespace_id": "52002", "simple": { "limit": 30, "period": 60 } },
     // New identities (fresh installation secrets) per IP: padding the counts needs many of them.
-    { "name": "REGISTER_LIMITER", "namespace_id": "52003", "simple": { "limit": 5, "period": 60 } }
+    { "name": "REGISTER_LIMITER", "namespace_id": "52003", "simple": { "limit": 5, "period": 60 } },
+    // Article and AI Lab hits per IP (anonymous counters, see POST /v1/hits).
+    { "name": "HIT_LIMITER", "namespace_id": "52004", "simple": { "limit": 60, "period": 60 } }
   ],
   "vars": {
     // Comma-separated list of origins allowed to call the API (CORS).

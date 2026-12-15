@@ -7,6 +7,7 @@
  *   GET    /v1/ajie/likes              like count per Ajie post
  *   PUT    /v1/ajie/likes/:postId      like a post (Bearer secret)
  *   DELETE /v1/ajie/likes/:postId      take the like back (Bearer secret)
+ *   POST   /v1/hits                    count one article view/read or AI Lab event (anonymous)
  *   GET    /health
  *
  * Writes need the RATE_SALT secret; without it they answer 503 instead of rate limiting on a
@@ -20,7 +21,8 @@
  * browser offers it again on a later visit.
  *
  * The browser keeps a random installation secret; only its SHA-256 digest is stored. No IP,
- * user agent, name or location is ever written to D1 or logged.
+ * user agent, name or location is ever written to D1 or logged. Hits carry no identity at all:
+ * they only add one to a daily counter.
  */
 import { ACHIEVEMENT_IDS } from '../../../src/lib/achievements';
 import { AJIE_POST_IDS } from '../../../src/data/ajie-posts';
@@ -31,6 +33,8 @@ export interface Env {
   IP_LIMITER?: RateLimit;
   /** New identities per IP (a burst of fresh secrets is how counts get padded). */
   REGISTER_LIMITER?: RateLimit;
+  /** Hits per IP. */
+  HIT_LIMITER?: RateLimit;
   /** Cloudflare Turnstile secret (Worker secret). Unset: new identities are not challenged. */
   TURNSTILE_SECRET?: string;
   /** Comma-separated frontend hostnames a Turnstile token may come from (e.g. "52hzfan.com"). */
@@ -42,6 +46,12 @@ export interface Env {
 }
 
 const MIN_SAMPLE = 30;
+/** What a hit may name: an article, or an AI Lab tool with an optional model or step. */
+const HIT_TARGET = /^(article:[a-z0-9][a-z0-9-]{0,59}|lab:[a-z0-9][a-z0-9-]{0,29}(\/[a-z0-9][a-z0-9.-]{0,39})?)$/;
+const HIT_EVENTS: Record<string, Set<string>> = { article: new Set(['view', 'read']), lab: new Set(['open', 'run', 'done', 'fail']) };
+/** Longest run time a 'done' hit may add (a long video track), so one hit cannot skew the average. */
+const MAX_RUN_MS = 30 * 60_000;
+const TZ_OFFSET_MS = 8 * 3_600_000; // days in Taiwan time, as on the dashboard
 const MAX_BODY = 8 * 1024;
 const MAX_IDS = 64;
 const STATS_TTL = 300; // seconds, Worker cache
@@ -295,6 +305,33 @@ async function like(req: Request, env: Env, ctx: ExecutionContext, postId: strin
   return json({ version: 1, postId, liked: on, count }, 200, { 'Cache-Control': 'no-store' });
 }
 
+/**
+ * One more on today's counter for a target and event. Sent with navigator.sendBeacon (text/plain,
+ * so no CORS preflight); the answer is never read. Only the site's own pages are counted.
+ */
+async function hit(req: Request, env: Env) {
+  const origin = req.headers.get('Origin') ?? '';
+  if (!env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).includes(origin)) throw new HttpError('BAD_REQUEST', 'Unknown origin.');
+  if (!env.RATE_SALT) {
+    console.error('stats-api misconfigured: RATE_SALT is not set');
+    throw new HttpError('UNAVAILABLE', 'Service unavailable.');
+  }
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
+  const ipKey = await sha256Hex(`${env.RATE_SALT}:${Math.floor(Date.now() / 3_600_000)}:${ip}`);
+  const ok = await env.HIT_LIMITER?.limit({ key: ipKey });
+  if (ok && !ok.success) throw new HttpError('RATE_LIMITED', 'Too many requests.', { 'Retry-After': '60' });
+  const body = (await readJson(req)) as { target?: unknown; event?: unknown; ms?: unknown };
+  const { target, event } = body;
+  if (typeof target !== 'string' || !HIT_TARGET.test(target)) throw new HttpError('BAD_REQUEST', 'Malformed target.');
+  if (typeof event !== 'string' || !HIT_EVENTS[target.slice(0, target.indexOf(':'))].has(event)) throw new HttpError('BAD_REQUEST', 'Unknown event.');
+  const ms = event === 'done' && typeof body.ms === 'number' && Number.isFinite(body.ms) ? Math.round(Math.min(MAX_RUN_MS, Math.max(0, body.ms))) : 0;
+  const day = new Date(Date.now() + TZ_OFFSET_MS).toISOString().slice(0, 10);
+  await env.DB.prepare('INSERT INTO hits (day, target, event, n, ms) VALUES (?1, ?2, ?3, 1, ?4) ON CONFLICT DO UPDATE SET n = n + 1, ms = ms + excluded.ms')
+    .bind(day, target, event, ms)
+    .run();
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+}
+
 async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const { pathname } = new URL(req.url);
   const m = req.method;
@@ -313,6 +350,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (pathname === '/v1/passport/rank') {
     if (m !== 'GET') throw new HttpError('METHOD_NOT_ALLOWED', 'Use GET.');
     return rank(req, env);
+  }
+  if (pathname === '/v1/hits') {
+    if (m !== 'POST') throw new HttpError('METHOD_NOT_ALLOWED', 'Use POST.');
+    return hit(req, env);
   }
   if (pathname === '/v1/ajie/likes') {
     if (m !== 'GET') throw new HttpError('METHOD_NOT_ALLOWED', 'Use GET.');

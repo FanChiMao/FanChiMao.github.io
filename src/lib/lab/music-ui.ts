@@ -647,6 +647,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     const stem = chosenStem();
     const mine = ++job;
     setBusy(true);
+    root.dispatchEvent(new CustomEvent('music:run', { detail: 'separate' }));
     setState('busy');
     say('');
     running = t.separating;
@@ -676,7 +677,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       say(fill(t.separated, { s: Math.round(mix.duration), t: (res.ms / 1000).toFixed(1) }));
       runLabel.textContent = t.again;
       choosePick('stem');
-      root.dispatchEvent(new CustomEvent('music:done'));
+      root.dispatchEvent(new CustomEvent('music:done', { detail: 'separate' }));
     } catch (err) {
       fail(err);
     } finally {
@@ -715,6 +716,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     pause();
     const mine = ++job;
     setBusy(true);
+    root.dispatchEvent(new CustomEvent('music:run', { detail: 'transcribe' }));
     setState('busy');
     say('');
     running = t.transcribing;
@@ -738,6 +740,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       // Faint blips dropped and split held notes joined: the roll, synth, MIDI and score all use these.
       notes = cleanNotes(res.notes);
       clearScore();
+      root.dispatchEvent(new CustomEvent('music:done', { detail: 'transcribe' }));
       if (!notes.length) {
         say(t.noNotes);
         delete buffers.midi;

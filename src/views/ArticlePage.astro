@@ -95,7 +95,7 @@ const jsonLd = graph(
   <script slot="head" type="application/ld+json" is:inline set:html={jsonLd} />
   <Nav {lang} {path} />
   <main id="main" class="art">
-    <article class="art__wrap container">
+    <article class="art__wrap container" data-article={article.slug}>
       <header class="art__head">
         <a class="art__crumb" href={localePath(lang, '/articles/')}><Icon name="lucide:arrow-left" />{a.title}</a>
         <h1 class="art__title">{data.title}</h1>
@@ -220,6 +220,36 @@ const jsonLd = graph(
     update();
   }
   initRail();
+
+  // Anonymous counters (lib/hits): a view, and a read once the author box at the end comes into
+  // view after at least half a minute on the page (a quick scroll to the bottom is not a read).
+  import { hit } from '@/lib/hits';
+  function initHits() {
+    const art = document.querySelector<HTMLElement>('[data-article]');
+    const end = document.querySelector('.art__author');
+    if (!art) return;
+    const target = `article:${art.dataset.article}`;
+    hit(target, 'view');
+    if (!end) return;
+    const since = performance.now();
+    let seen = false;
+    let timer = 0;
+    const read = () => {
+      if (!seen) return;
+      hit(target, 'read');
+      io.disconnect();
+    };
+    const io = new IntersectionObserver(([e]) => {
+      seen = e.isIntersecting;
+      if (!seen) return;
+      const wait = 30_000 - (performance.now() - since);
+      clearTimeout(timer);
+      if (wait <= 0) read();
+      else timer = window.setTimeout(read, wait);
+    });
+    io.observe(end);
+  }
+  initHits();
 </script>
 
 <style>

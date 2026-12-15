@@ -32,7 +32,7 @@ async function snapshot() {
 }
 
 beforeEach(async () => {
-  await env.DB.batch([env.DB.prepare('DELETE FROM ajie_likes'), env.DB.prepare('DELETE FROM visitor_achievements'), env.DB.prepare('DELETE FROM visitors')]);
+  await env.DB.batch([env.DB.prepare('DELETE FROM hits'), env.DB.prepare('DELETE FROM ajie_likes'), env.DB.prepare('DELETE FROM visitor_achievements'), env.DB.prepare('DELETE FROM visitors')]);
   await caches.default.delete(new Request('https://cache.internal/v1/passport/stats'));
   await caches.default.delete(new Request('https://cache.internal/v1/ajie/likes'));
 });
@@ -319,5 +319,57 @@ describe('CORS and errors', () => {
 
   it('health check reaches D1', async () => {
     expect(await (await SELF.fetch(`${API}/health`)).json()).toEqual({ ok: true });
+  });
+});
+
+describe('POST /v1/hits', () => {
+  const send = (body: unknown, origin = ORIGIN, method = 'POST') =>
+    SELF.fetch(`${API}/v1/hits`, {
+      method,
+      headers: { Origin: origin, 'CF-Connecting-IP': ip(), 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: method === 'POST' ? JSON.stringify(body) : undefined,
+    });
+  const rows = async () =>
+    (await env.DB.prepare('SELECT target, event, n, ms FROM hits ORDER BY target, event').all<{ target: string; event: string; n: number; ms: number }>()).results;
+
+  it('adds to one daily counter per target and event, with run time on done', async () => {
+    expect((await send({ target: 'article:sunet', event: 'view' })).status).toBe(204);
+    await send({ target: 'article:sunet', event: 'view' });
+    await send({ target: 'article:sunet', event: 'read' });
+    await send({ target: 'lab:denoise/sunet-awgn', event: 'done', ms: 1500 });
+    await send({ target: 'lab:denoise/sunet-awgn', event: 'done', ms: 2500.4 });
+    await send({ target: 'lab:denoise', event: 'open', ms: 999 });
+    expect(await rows()).toEqual([
+      { target: 'article:sunet', event: 'read', n: 1, ms: 0 },
+      { target: 'article:sunet', event: 'view', n: 2, ms: 0 },
+      { target: 'lab:denoise', event: 'open', n: 1, ms: 0 },
+      { target: 'lab:denoise/sunet-awgn', event: 'done', n: 2, ms: 4000 },
+    ]);
+    const day = (await env.DB.prepare('SELECT day FROM hits LIMIT 1').first<{ day: string }>())!.day;
+    expect(day).toBe(new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10));
+  });
+
+  it('caps one run time, so a single hit cannot skew the average', async () => {
+    await send({ target: 'lab:track', event: 'done', ms: 1e12 });
+    await send({ target: 'lab:track', event: 'done', ms: -5 });
+    expect((await rows())[0]).toMatchObject({ n: 2, ms: 30 * 60_000 });
+  });
+
+  it('refuses unknown targets, events and origins', async () => {
+    for (const body of [
+      { target: 'page:/', event: 'view' },
+      { target: 'article:Sunet', event: 'view' },
+      { target: 'article:sunet', event: 'run' },
+      { target: 'lab:denoise', event: 'read' },
+      { target: 'lab:a/b/c', event: 'run' },
+      { target: `article:${'a'.repeat(61)}`, event: 'view' },
+      { target: 42, event: 'view' },
+      {},
+    ]) {
+      expect((await send(body)).status).toBe(400);
+    }
+    expect((await send({ target: 'article:sunet', event: 'view' }, 'https://evil.example')).status).toBe(400);
+    expect((await send(null, ORIGIN, 'GET')).status).toBe(405);
+    expect(await rows()).toEqual([]);
   });
 });

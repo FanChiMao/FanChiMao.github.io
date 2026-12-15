@@ -361,6 +361,7 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
     const mine = ++job;
     stopRequested = false;
     setBusy(true);
+    root.dispatchEvent(new CustomEvent('track:run'));
     frames = [];
     shown = -1;
     player.hidden = true;

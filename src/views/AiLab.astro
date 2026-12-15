@@ -785,6 +785,7 @@ const jsonLd = {
   import { setupTrack, type TrackConfig } from '@/lib/lab/track-ui';
   import { setupMusic, type MusicConfig } from '@/lib/lab/music-ui';
   import { begin, end, isMobile, mode, recover } from '@/lib/lab/guard';
+  import { hit } from '@/lib/hits';
 
   // The "a computer is recommended" note, for phones and tablets.
   onPage(() => {
@@ -1154,6 +1155,7 @@ const jsonLd = {
           onBusy: (on) => {
             busy = on;
             tabs.forEach((b) => (b.disabled = on));
+            trackEnded?.(on);
           },
         })
       : null;
@@ -1166,9 +1168,43 @@ const jsonLd = {
           onBusy: (on) => {
             busy = on;
             tabs.forEach((b) => (b.disabled = on));
+            musicEnded?.(on);
           },
         })
       : null;
+
+    // ---- Counting runs of the video and music panels (lib/hits): each says when a run starts
+    // ('track:run', 'music:run' with its step) and when it succeeds; whatever ends otherwise failed.
+    const panelRuns = (el: HTMLElement | null, prefix: 'track' | 'music') => {
+      if (!el) return;
+      let run: { target: string; t0: number; ok: boolean } | null = null;
+      el.addEventListener(
+        `${prefix}:run`,
+        (e) => {
+          const step = (e as CustomEvent<string | undefined>).detail;
+          run = { target: `lab:${prefix}${step ? `/${step}` : ''}`, t0: performance.now(), ok: false };
+          hit(run.target, 'run');
+        },
+        { signal },
+      );
+      el.addEventListener(`${prefix}:done`, () => run && (run.ok = true), { signal });
+      return (on: boolean) => {
+        if (on || !run) return;
+        hit(run.target, run.ok ? 'done' : 'fail', run.ok ? performance.now() - run.t0 : undefined);
+        run = null;
+      };
+    };
+    const trackEnded = panelRuns(trackRoot, 'track');
+    const musicEnded = panelRuns(musicRoot, 'music');
+    // Every tool shown counts as opened (once per tab session, see lib/hits).
+    document.addEventListener(
+      'ailab:tool',
+      (e) => {
+        const key = (e as CustomEvent<string>).detail;
+        if (config[key]) hit(`lab:${key}`, 'open');
+      },
+      { signal },
+    );
 
     // ---- Switching tools: everything tool-specific follows, and the last photo and result are cleared.
     const select = (key: string) => {
@@ -1224,6 +1260,7 @@ const jsonLd = {
       } else if (m.type === 'done' && m.id === job) {
         stopTicker();
         setBusy(false);
+        hit(counted.target, 'done', performance.now() - counted.t0);
         runLabel.textContent = runLabel.dataset.again!;
         afterCv.width = size.w;
         afterCv.height = size.h;
@@ -1245,15 +1282,20 @@ const jsonLd = {
       } else if (m.type === 'error' && m.id === job) {
         stopTicker();
         setBusy(false);
+        hit(counted.target, 'fail');
         bar(null);
         setState(image ? 'ready' : 'empty');
         say(m.memory ? msg('tooBig') : msg('failed', { n: m.message }), 'error');
       }
     };
 
+    /** The run being counted (lib/hits): 'lab:<tool>/<model>' and when it started. */
+    let counted = { target: '', t0: 0 };
     const start = () => {
       if (!image || busy) return;
       setBusy(true);
+      counted = { target: `lab:${tool}/${modelOf[tool]}`, t0: performance.now() };
+      hit(counted.target, 'run');
       // The last result belongs to the last photo or size: put it away until the new one is ready.
       save.hidden = true;
       // Tiles on phones and after a crash, so the model never sees more than 256 x 256 at once.
@@ -1352,6 +1394,12 @@ const jsonLd = {
       try {
         sessionStorage.setItem(STATE, JSON.stringify({ tool, models: modelOf, size: chosenSize() }));
       } catch {}
+      // The address follows the choice (#tool, or #tool/model off the default), so it can be shared.
+      // replaceState: no history entry per click, and no hashchange back into fromHash.
+      if (!tool) return;
+      const model = modelOf[tool];
+      const hash = `#${tool}${model && model !== Object.keys(config[tool]?.models ?? {})[0] ? `/${model}` : ''}`;
+      if (decodeURIComponent(location.hash) !== hash) history.replaceState(history.state, '', hash);
     };
     let saved: { tool?: string; models?: Record<string, string>; size?: number } = {};
     try {

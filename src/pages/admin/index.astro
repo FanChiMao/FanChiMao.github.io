@@ -11,6 +11,8 @@ import { getImage } from 'astro:assets';
 import { personalUi } from '@/i18n/personal';
 import { asset } from '@/lib/assets';
 import { clipUrl, isMedia, photoUrl } from '@/lib/media';
+import { articlesIn } from '@/lib/articles';
+import { labUi } from '@/i18n/lab';
 
 const ui = personalUi['zh-tw'];
 const pick = (v: string | Record<string, string> | undefined) => (v == null ? undefined : typeof v === 'string' ? v : v['zh-tw']);
@@ -21,7 +23,11 @@ const EXAMPLES = {
   ajie: JSON.stringify({ id: '2025-11-02-new-toy', date: '2025-11-02', media: [{ type: 'image', src: 'img-1234.jpg' }], caption: '…' }, null, 2),
   journey: JSON.stringify({ id: '2026-01-11-first-half-marathon', date: '2026-01-11', category: 'run', title: '…', story: '…' }, null, 2),
 };
+const articles = await articlesIn('zh-tw');
 const names = {
+  /** For the popularity charts: article titles and AI Lab tool names (hits name them by id). */
+  articles: Object.fromEntries(articles.map((a) => [a.slug, a.data.title])),
+  tools: Object.fromEntries(Object.entries(labUi['zh-tw'].tools).map(([k, v]) => [k, v.name])),
   badges: Object.fromEntries(Object.entries(ui.passport.items).map(([id, it]) => [id, (it as { name: string }).name])),
   posts: Object.fromEntries(posts.map((p) => [p.id, `${p.id.slice(5, 10).replace('-', '/')} ${pick(p.data.title) ?? ''}`.trim()])),
   /** Album IDs already in the repo (adding only), and the order a new album gets by default. */
@@ -203,6 +209,21 @@ const MEDIA_NOTE = '照片縮到長邊 2400 px 並去除 EXIF / GPS（阿桔、�
             <div id="chart-likes"></div>
           </div>
         </div>
+        <div class="grid2">
+          <div class="viz card">
+            <h2>熱門文章 <span class="muted small">近 30 天瀏覽；括號為讀完的比例</span></h2>
+            <div id="chart-articles"></div>
+          </div>
+          <div class="viz card">
+            <h2>AI 實驗室工具 <span class="muted small">近 30 天執行；括號為開啟次數與成功率</span></h2>
+            <div id="chart-lab"></div>
+          </div>
+        </div>
+        <div class="viz card">
+          <h2>AI 實驗室模型 <span class="muted small">近 30 天執行；括號為平均耗時</span></h2>
+          <div id="chart-models"></div>
+        </div>
+        <p class="muted small">文章與 AI 實驗室的數字是匿名計數（不記任何訪客資料，開啟「不追蹤」的瀏覽器不算）：瀏覽、讀完與開啟工具每個分頁只算一次，「讀完」是停留 30 秒以上並看到文末。</p>
         <p class="muted small">「探索者」是進入過個人世界、開了匿名統計的瀏覽器（不是人數，也不是頁面瀏覽量）。訪客地圖與流量請看 Cloudflare Web Analytics / Search Console。</p>
       </section>
 

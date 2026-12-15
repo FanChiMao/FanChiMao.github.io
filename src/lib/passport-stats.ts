@@ -5,7 +5,8 @@
  *
  * - Identity: 32 random bytes kept in this browser (base64url). Only the Worker sees it, and it
  *   stores just a SHA-256 digest. It is never put in a URL or logged.
- * - Only personal-world pages sync (startSync); the professional site never calls the API.
+ * - Only personal-world pages sync (startSync). The professional site only sends anonymous hits
+ *   (lib/hits.ts), which carry no identity.
  * - Without PUBLIC_PASSPORT_STATS_API_URL, or without localStorage, nothing is registered.
  * - A new identity passes Cloudflare Turnstile once (invisible; a checkbox only if Cloudflare is
  *   unsure), so scripts cannot mint identities in bulk. If it fails or is blocked, badges still

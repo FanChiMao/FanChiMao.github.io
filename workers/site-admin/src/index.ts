@@ -57,8 +57,26 @@ async function stats(env: Env) {
     env.DB.prepare(`SELECT date(reported_at / 1000 + ${TZ_OFFSET}, 'unixepoch') AS day, COUNT(*) AS n FROM visitor_achievements WHERE reported_at >= ?1 GROUP BY day ORDER BY day`).bind(since),
     env.DB.prepare('SELECT post_id AS id, COUNT(*) AS n FROM ajie_likes GROUP BY post_id ORDER BY n DESC'),
   ]);
+  // Article and AI Lab counters, all time and the last 30 days. Read on their own: before the
+  // hits table exists (migration 0002) the rest of the dashboard still works.
+  let hits: { target: string; event: string; n: number; recent: number; ms: number; recentMs: number }[] = [];
+  try {
+    const from = new Date(since + TZ_OFFSET * 1000).toISOString().slice(0, 10);
+    hits = (
+      await env.DB.prepare(
+        `SELECT target, event, SUM(n) AS n, SUM(CASE WHEN day >= ?1 THEN n ELSE 0 END) AS recent,
+                SUM(ms) AS ms, SUM(CASE WHEN day >= ?1 THEN ms ELSE 0 END) AS recentMs
+           FROM hits GROUP BY target, event`,
+      )
+        .bind(from)
+        .all<(typeof hits)[number]>()
+    ).results;
+  } catch (e) {
+    console.error('hits unavailable:', (e as Error)?.name ?? 'Error');
+  }
   return {
     asOf: new Date().toISOString(),
+    hits,
     explorers: (total.results[0] as { n: number }).n,
     newExplorers: perDay.results,
     badges: badges.results,
