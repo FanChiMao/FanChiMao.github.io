@@ -38,6 +38,10 @@ export const articlesUi: Record<
     coAuthors: Record<'claude' | 'gpt', { name: string; line: string }>;
     all: string;
     empty: string;
+    /** The list page's search box. */
+    search: string;
+    clear: string;
+    noMatch: string;
   }
 > = {
   en: {
@@ -75,6 +79,9 @@ export const articlesUi: Record<
     },
     all: 'All articles',
     empty: 'No articles yet.',
+    search: 'Search articles',
+    clear: 'Clear search',
+    noMatch: 'No articles match.',
   },
   'zh-tw': {
     nav: '技術文章',
@@ -111,6 +118,9 @@ export const articlesUi: Record<
     },
     all: '所有文章',
     empty: '還沒有文章。',
+    search: '搜尋文章',
+    clear: '清除搜尋',
+    noMatch: '找不到符合的文章。',
   },
   'zh-cn': {
     nav: '技术文章',
@@ -147,6 +157,9 @@ export const articlesUi: Record<
     },
     all: '所有文章',
     empty: '还没有文章。',
+    search: '搜索文章',
+    clear: '清除搜索',
+    noMatch: '没有符合的文章。',
   },
   ja: {
     nav: '記事',
@@ -183,5 +196,8 @@ export const articlesUi: Record<
     },
     all: 'すべての記事',
     empty: 'まだ記事はありません。',
+    search: '記事を検索',
+    clear: '検索をクリア',
+    noMatch: '該当する記事はありません。',
   },
 };

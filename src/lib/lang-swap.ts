@@ -70,7 +70,8 @@ function diff(cur: Node, next: Node, patches: Patch[]): boolean {
   // elsewhere in another locale; the icon itself never changes, so keep ours untouched.
   if (a.hasAttribute('data-icon') && a.getAttribute('data-icon') === b.getAttribute('data-icon')) return true;
   syncAttrs(a, b, patches);
-  const ac = a.childNodes;
+  // Copies a script made of real content (e.g. a looping carousel's) are not in the fetched page.
+  const ac = Array.from(a.childNodes).filter((n) => !(n instanceof Element && n.hasAttribute('data-swap-clone')));
   const bc = b.childNodes;
   const mark = patches.length;
   let same = ac.length === bc.length;

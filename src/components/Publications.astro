@@ -14,6 +14,8 @@ interface Props {
 }
 const { lang } = Astro.props;
 const t = ui[lang];
+// The last two papers wait behind "Load more", like the competitions.
+const SHOWN = 5;
 const pubs = (await getCollection('publications')).sort((a, b) => a.data.order - b.data.order);
 const stars = new Map(await Promise.all(pubs.map(async (p) => [p.id, await starsFor(p.data.links.code)] as const)));
 const cites = new Map(await Promise.all(pubs.map(async (p) => [p.id, await citationsFor(p.id)] as const)));
@@ -30,10 +32,10 @@ for (const p of pubs) {
 <section class="section" id="publications">
   <div class="container">
     <SectionHead index={3} title={t.headings.publications} />
-    <ol class="pubs">
+    <ol class="pubs" data-more-list="publications">
       {
         pubs.map(({ id, data }, i) => (
-          <li data-reveal style={`--i:${i % 3}`}>
+          <li data-reveal style={`--i:${i % 3}`} data-extra={i >= SHOWN ? '' : undefined}>
             <article class:list={['card spotlight pub', { 'pub--award': data.award }]}>
               <div class="pub__media">
                 {data.media ? (
@@ -128,8 +130,24 @@ for (const p of pubs) {
         ))
       }
     </ol>
+    {
+      pubs.length > SHOWN && (
+        <div class="more">
+          <button class="btn" type="button" data-more="publications" aria-expanded="false" data-more-label={t.competitions.more} data-less={t.competitions.less}>
+            <span data-label>{t.competitions.more}</span>
+            <Icon name="lucide:chevrons-down" class="more__icon" is:inline />
+          </button>
+        </div>
+      )
+    }
   </div>
 </section>
+
+<script>
+  import { initMore } from '@/lib/more';
+
+  initMore();
+</script>
 
 <style>
   .pubs {

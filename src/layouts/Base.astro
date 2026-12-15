@@ -142,7 +142,8 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
           return s.p * (document.documentElement.scrollHeight - innerHeight);
         };
         // Keep expanded "Load more" lists expanded, or the anchor section changes height.
-        if (s.more) document.querySelector('[data-comp-grid]')?.classList.add('is-expanded');
+        for (const id of Array.isArray(s.more) ? s.more : [])
+          document.querySelector(`[data-more-list="${id}"]`)?.classList.add('is-expanded');
         const go = () => scrollTo({ top: target(), behavior: 'instant' });
         go();
         // Show what is already on screen instead of replaying the reveal animation.
@@ -230,7 +231,7 @@ const ogAlt = Astro.props.ogAlt ?? `${t.hero.name} · ${t.hero.position}`;
           r = Math.min(1, -top / sec.offsetHeight);
         }
         const max = document.documentElement.scrollHeight - innerHeight;
-        const more = !!document.querySelector('[data-comp-grid].is-expanded');
+        const more = [...document.querySelectorAll<HTMLElement>('[data-more-list].is-expanded')].map((el) => el.dataset.moreList);
         const state = { to: new URL(to).pathname, id, r, p: max > 0 ? scrollY / max : 0, more, t: Date.now() };
         try {
           sessionStorage.setItem('lang-switch', JSON.stringify(state));

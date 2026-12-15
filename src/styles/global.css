@@ -603,3 +603,19 @@ button {
     navigation: none;
   }
 }
+
+/* "Load more" lists (lib/more.ts): extras hide only when JS can bring them back. */
+.js [data-more-list]:not(.is-expanded) [data-extra] {
+  display: none;
+}
+.more {
+  display: flex;
+  justify-content: center;
+  margin-top: 2rem;
+}
+.more .more__icon {
+  transition: transform 0.35s var(--ease-out);
+}
+.more [aria-expanded='true'] .more__icon {
+  transform: rotate(180deg);
+}

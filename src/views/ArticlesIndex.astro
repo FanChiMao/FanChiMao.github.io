@@ -63,25 +63,36 @@ const jsonLd = graph(
     <div class="container">
       {list.length === 0 && <p class="arts__empty">{a.empty}</p>}
       {
-        topics.length > 1 && (
-          <div class="arts__filters" role="group" aria-label={a.filter} data-filters hidden>
-            <button type="button" data-filter="all" aria-pressed="true">
-              {a.allTopics}
-              <span class="arts__count">{list.length}</span>
-            </button>
-            {topics.map((t) => (
-              <button type="button" data-filter={t.key} aria-pressed="false">
-                {a.topics[t.key]}
-                <span class="arts__count">{t.n}</span>
+        list.length > 1 && (
+          <div class="arts__tools" data-arts-tools hidden>
+            <label class="arts__search">
+              <Icon name="lucide:search" />
+              <input type="search" data-search placeholder={a.search} aria-label={a.search} autocomplete="off" spellcheck="false" />
+              <button type="button" data-search-clear aria-label={a.clear} hidden>
+                <Icon name="lucide:x" />
               </button>
-            ))}
+            </label>
+            {topics.length > 1 && (
+              <div class="arts__filters" role="group" aria-label={a.filter} data-filters>
+                <button type="button" data-filter="all" aria-pressed="true">
+                  {a.allTopics}
+                  <span class="arts__count">{list.length}</span>
+                </button>
+                {topics.map((t) => (
+                  <button type="button" data-filter={t.key} aria-pressed="false">
+                    {a.topics[t.key]}
+                    <span class="arts__count">{t.n}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )
       }
-      <ul class="arts__list">
+      <ul class="arts__list" data-arts-list>
         {
           list.map((x) => (
-            <li data-topic={x.data.topic}>
+            <li data-topic={x.data.topic} data-text={[x.data.title, x.data.description, a.topics[x.data.topic], ...x.data.tags].join(' ').toLowerCase()}>
               <a class="arts__card" href={localePath(lang, `/articles/${x.slug}/`)}>
                 <div class="arts__cover">
                   <Image src={x.data.cover} alt={x.data.coverAlt} widths={[480, 800]} sizes="(min-width: 760px) 360px, 100vw" />
@@ -109,6 +120,8 @@ const jsonLd = graph(
           ))
         }
       </ul>
+      <p class="arts__none" data-arts-none role="status" hidden>{a.noMatch}</p>
+      <div class="arts__dots" data-arts-dots data-swap-skip aria-hidden="true"></div>
     </div>
   </main>
   <Footer {lang} {path} />
@@ -117,27 +130,152 @@ const jsonLd = graph(
 <script>
   import { onPage } from '@/lib/page';
 
-  // Topic filter, as on the gallery: without JS the buttons stay hidden and every article shows.
-  // The choice lives in the URL hash (e.g. #tracking) so it can be linked, also from an article.
-  onPage(() => {
-    const bar = document.querySelector<HTMLElement>('[data-filters]');
-    if (!bar) return;
-    const items = [...document.querySelectorAll<HTMLElement>('.arts__list > [data-topic]')];
-    const buttons = [...bar.querySelectorAll<HTMLButtonElement>('[data-filter]')];
-    bar.hidden = false;
-    const apply = (topic: string) => {
-      if (!buttons.some((b) => b.dataset.filter === topic)) topic = 'all';
+  // Topic filter and search, both JS-only: without JS the tools stay hidden and every article shows.
+  // The topic lives in the URL hash (e.g. #tracking) and the search in ?q=, so either can be linked.
+  onPage((signal) => {
+    const tools = document.querySelector<HTMLElement>('[data-arts-tools]');
+    if (!tools) return;
+    const items = [...document.querySelectorAll<HTMLElement>('.arts__list > [data-topic]:not([data-swap-clone])')];
+    const buttons = [...tools.querySelectorAll<HTMLButtonElement>('[data-filter]')];
+    const input = tools.querySelector<HTMLInputElement>('[data-search]')!;
+    const clear = tools.querySelector<HTMLButtonElement>('[data-search-clear]')!;
+    const none = document.querySelector<HTMLElement>('[data-arts-none]')!;
+    tools.hidden = false;
+    let topic = location.hash.slice(1) || 'all';
+    if (!buttons.some((b) => b.dataset.filter === topic)) topic = 'all';
+    input.value = new URLSearchParams(location.search).get('q') ?? '';
+    const apply = () => {
+      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
       buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === topic)));
-      items.forEach((li) => (li.hidden = topic !== 'all' && li.dataset.topic !== topic));
+      let shown = 0;
+      items.forEach((li) => {
+        const hit = (topic === 'all' || li.dataset.topic === topic) && words.every((w) => li.dataset.text!.includes(w));
+        li.hidden = !hit;
+        if (hit) shown++;
+      });
+      none.hidden = shown > 0;
+      clear.hidden = !input.value;
+      document.dispatchEvent(new Event('arts:filter'));
     };
-    bar.addEventListener('click', (ev) => {
-      const b = (ev.target as Element).closest<HTMLButtonElement>('[data-filter]');
-      if (!b) return;
-      const topic = b.dataset.filter!;
-      history.replaceState(history.state, '', topic === 'all' ? location.pathname : `#${topic}`);
-      apply(topic);
-    });
-    apply(location.hash.slice(1) || 'all');
+    const save = () => {
+      const url = new URL(location.href);
+      if (input.value.trim()) url.searchParams.set('q', input.value.trim());
+      else url.searchParams.delete('q');
+      url.hash = topic === 'all' ? '' : topic;
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    };
+    tools.addEventListener(
+      'click',
+      (ev) => {
+        const b = (ev.target as Element).closest<HTMLButtonElement>('[data-filter]');
+        if (!b) return;
+        topic = b.dataset.filter!;
+        // On phones the pills scroll sideways: bring the chosen one into view.
+        b.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        save();
+        apply();
+      },
+      { signal },
+    );
+    input.addEventListener('input', () => (apply(), save()), { signal });
+    input.addEventListener('keydown', (e) => e.key === 'Escape' && input.value && ((input.value = ''), apply(), save()), { signal });
+    clear.addEventListener('click', () => ((input.value = ''), apply(), save(), input.focus()), { signal });
+    apply();
+  });
+
+  // Phones: the list is one row of cards that snap into place (CSS), and it loops: a copy of the
+  // shown cards sits on each side, and when a swipe settles on a copy the row jumps, unseen, to
+  // the real card. The dots under it show which one is in front; tapping a dot goes there.
+  // Wider screens keep the plain list (the copies are hidden) and no dots.
+  onPage((signal) => {
+    const list = document.querySelector<HTMLElement>('[data-arts-list]');
+    const dots = document.querySelector<HTMLElement>('[data-arts-dots]');
+    if (!list || !dots) return;
+    const real = () => [...list.children].filter((li) => !li.hasAttribute('data-swap-clone')) as HTMLElement[];
+    let items: HTMLElement[] = [];
+    const looping = () => items.length > 1 && getComputedStyle(list).overflowX === 'auto';
+    /** Child index (copies included) of the card nearest the middle. */
+    const front = () => {
+      const mid = list.getBoundingClientRect().left + list.clientWidth / 2;
+      let best = 0;
+      let gap = Infinity;
+      [...list.children].forEach((li, i) => {
+        if ((li as HTMLElement).hidden) return;
+        const r = li.getBoundingClientRect();
+        if (!r.width) return;
+        const d = Math.abs(r.left + r.width / 2 - mid);
+        if (d < gap) [gap, best] = [d, i];
+      });
+      return best;
+    };
+    /** Scroll offset that centres `li`. */
+    const centre = (li: HTMLElement) =>
+      list.scrollLeft + li.getBoundingClientRect().left - list.getBoundingClientRect().left - (list.clientWidth - li.offsetWidth) / 2;
+    const shown = () => [...list.children].filter((li) => !(li as HTMLElement).hidden && (li as HTMLElement).offsetWidth) as HTMLElement[];
+    const mark = () => {
+      const all = shown();
+      const k = all.indexOf(list.children[front()] as HTMLElement);
+      const n = items.length;
+      const at = looping() ? (((k - n) % n) + n) % n : k;
+      [...dots.children].forEach((d, i) => d.classList.toggle('is-on', i === at));
+    };
+    /** After a swipe settles on a copy, jump to the same real card. */
+    const wrap = () => {
+      if (!looping()) return;
+      const all = shown();
+      const n = items.length;
+      const k = all.indexOf(list.children[front()] as HTMLElement);
+      if (k >= n && k < 2 * n) return;
+      const to = items[(((k - n) % n) + n) % n];
+      list.scrollLeft = centre(to);
+    };
+    const build = () => {
+      list.querySelectorAll('[data-swap-clone]').forEach((c) => c.remove());
+      items = real().filter((li) => !li.hidden);
+      if (items.length > 1) {
+        const copy = (li: HTMLElement) => {
+          const c = li.cloneNode(true) as HTMLElement;
+          c.setAttribute('data-swap-clone', '');
+          c.setAttribute('aria-hidden', 'true');
+          c.inert = true;
+          return c;
+        };
+        list.prepend(...items.map(copy));
+        list.append(...items.map(copy));
+      }
+      dots.replaceChildren(
+        ...items.map((li) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.tabIndex = -1;
+          b.addEventListener('click', () => list.scrollTo({ left: centre(li), behavior: 'smooth' }));
+          return b;
+        }),
+      );
+      dots.hidden = items.length < 2;
+      if (items.length) list.scrollLeft = looping() ? centre(items[0]) : 0;
+      mark();
+    };
+    build();
+    let raf = 0;
+    let settle = 0;
+    list.addEventListener(
+      'scroll',
+      () => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(mark);
+        // scrollend where supported; otherwise a pause in scrolling means it has settled.
+        clearTimeout(settle);
+        settle = window.setTimeout(wrap, 180);
+      },
+      { passive: true, signal },
+    );
+    list.addEventListener('scrollend', () => (clearTimeout(settle), wrap()), { signal });
+    document.addEventListener('arts:filter', build, { signal });
+    // A language switch translates the real cards; copy them again.
+    document.addEventListener('langswap', build, { signal });
+    // Crossing the phone breakpoint turns the loop on or off.
+    matchMedia('(max-width: 759px)').addEventListener('change', build, { signal });
   });
 </script>
 
@@ -169,13 +307,88 @@ const jsonLd = graph(
   .arts__empty {
     color: var(--muted);
   }
+  .arts__tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-bottom: 1.5rem;
+  }
+  .arts__tools[hidden] {
+    display: none;
+  }
+  .arts__search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 0 1 20rem;
+    min-width: 0;
+  }
+  .arts__search > :global(svg) {
+    position: absolute;
+    left: 0.85rem;
+    width: 16px;
+    height: 16px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .arts__search input {
+    width: 100%;
+    padding: 0.5rem 2.3rem 0.5rem 2.4rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--bg-elev);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.9rem;
+    transition:
+      border-color 0.2s,
+      box-shadow 0.2s;
+  }
+  .arts__search input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .arts__search input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .arts__search button {
+    position: absolute;
+    right: 0.4rem;
+    display: grid;
+    place-items: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .arts__search button[hidden] {
+    display: none;
+  }
+  .arts__search button:hover {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .arts__search button :global(svg) {
+    width: 15px;
+    height: 15px;
+  }
   .arts__filters {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin-bottom: 1.5rem;
   }
-  .arts__filters[hidden] {
+  .arts__none {
+    padding: 2rem 0;
+    color: var(--muted);
+    text-align: center;
+  }
+  .arts__none[hidden] {
     display: none;
   }
   .arts__filters button {
@@ -208,6 +421,10 @@ const jsonLd = graph(
     font-variant-numeric: tabular-nums;
   }
   .arts__list > [hidden] {
+    display: none;
+  }
+  /* The looping carousel's copies (phones only, see the script). */
+  .arts__list > [data-swap-clone] {
     display: none;
   }
   .arts__topic {
@@ -316,5 +533,109 @@ const jsonLd = graph(
   }
   .arts__card:hover .arts__more :global(svg) {
     transform: translateX(3px);
+  }
+
+  /* Phones: one card at a time, swiped sideways; the neighbours peek in at the edges. */
+  .arts__dots {
+    display: none;
+  }
+  @media (max-width: 759px) {
+    /* The search takes the full width; the topics stay on one line that scrolls sideways. */
+    .arts__search {
+      flex: 1 1 100%;
+    }
+    .arts__filters {
+      flex: none;
+      width: calc(100% + var(--gutter) * 2);
+      flex-wrap: nowrap;
+      margin-inline: calc(var(--gutter) * -1);
+      padding-inline: var(--gutter);
+      overflow-x: auto;
+      scroll-padding-inline: var(--gutter);
+      scrollbar-width: none;
+      mask-image: linear-gradient(90deg, transparent, #000 var(--gutter), #000 calc(100% - var(--gutter)), transparent);
+    }
+    .arts__filters::-webkit-scrollbar {
+      display: none;
+    }
+    .arts__filters button {
+      flex: none;
+      white-space: nowrap;
+    }
+    .arts__list {
+      grid-auto-flow: column;
+      grid-auto-columns: 84%;
+      gap: 0.9rem;
+      margin-inline: calc(var(--gutter) * -1);
+      padding: 0.4rem 8% 1rem;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scroll-padding-inline: 8%;
+      scrollbar-width: none;
+    }
+    .arts__list::-webkit-scrollbar {
+      display: none;
+    }
+    .arts__list > li,
+    .arts__list > [data-swap-clone] {
+      display: flex;
+      scroll-snap-align: center;
+    }
+    .arts__card {
+      width: 100%;
+    }
+    .arts__card:hover {
+      transform: none;
+    }
+    .arts__meta {
+      flex-wrap: wrap;
+      gap: 0.2rem 0.8rem;
+    }
+    /* The side cards sit a little back and dimmed, and come forward as they reach the middle. */
+    @supports (animation-timeline: view()) {
+      .arts__list > li {
+        animation: arts-peek linear both;
+        animation-timeline: view(inline);
+      }
+      @keyframes arts-peek {
+        0%,
+        100% {
+          scale: 0.9;
+          opacity: 0.5;
+        }
+        35%,
+        65% {
+          scale: 1;
+          opacity: 1;
+        }
+      }
+    }
+    .arts__dots:not([hidden]) {
+      display: flex;
+      justify-content: center;
+      gap: 0.45rem;
+      margin-top: 0.25rem;
+    }
+    .arts__dots :global(button) {
+      width: 7px;
+      height: 7px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: var(--border-strong);
+      transition:
+        width 0.3s var(--ease-out),
+        background-color 0.3s;
+    }
+    .arts__dots :global(button.is-on) {
+      width: 20px;
+      background: var(--accent);
+    }
+  }
+  @media (max-width: 759px) and (prefers-reduced-motion: reduce) {
+    .arts__list > li {
+      animation: none;
+    }
   }
 </style>

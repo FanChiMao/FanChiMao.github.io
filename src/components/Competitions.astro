@@ -29,7 +29,7 @@ import LabTry from '@/components/lab/LabTry.astro';
 <section class="section" id="competitions">
   <div class="container">
     <SectionHead index={5} title={t.headings.competitions} />
-    <div class="comp-grid" data-comp-grid>
+    <div class="comp-grid" data-more-list="competitions">
       {
         items.map(({ id, data }, i) => (
           <article class="card spotlight comp" data-reveal style={`--i:${i % 2}`} data-extra={i >= INITIAL ? '' : undefined}>
@@ -84,10 +84,10 @@ import LabTry from '@/components/lab/LabTry.astro';
     </div>
     {
       items.length > INITIAL && (
-        <div class="comp-more">
-          <button class="btn" type="button" data-comp-more aria-expanded="false" data-more={t.competitions.more} data-less={t.competitions.less}>
+        <div class="more">
+          <button class="btn" type="button" data-more="competitions" aria-expanded="false" data-more-label={t.competitions.more} data-less={t.competitions.less}>
             <span data-label>{t.competitions.more}</span>
-            <Icon name="lucide:chevrons-down" class="comp-more__icon" />
+            <Icon name="lucide:chevrons-down" class="more__icon" is:inline />
           </button>
         </div>
       )
@@ -96,27 +96,9 @@ import LabTry from '@/components/lab/LabTry.astro';
 </section>
 
 <script>
-  const grid = document.querySelector<HTMLElement>('[data-comp-grid]');
-  const btn = document.querySelector<HTMLButtonElement>('[data-comp-more]');
-  if (grid && btn) {
-    // Extras are hidden by CSS once <html> has .js (set before paint, so no layout shift);
-    // without JS every card stays visible. A language switch may arrive pre-expanded.
-    const sync = () => {
-      const expanded = grid.classList.contains('is-expanded');
-      btn.setAttribute('aria-expanded', String(expanded));
-      btn.querySelector('[data-label]')!.textContent = (expanded ? btn.dataset.less : btn.dataset.more) ?? '';
-    };
-    sync();
-    // An in-place language switch writes the fetched page's label back: put the right one in.
-    document.addEventListener('langswap', sync);
-    btn.addEventListener('click', () => {
-      const expand = !grid.classList.contains('is-expanded');
-      grid.classList.toggle('is-expanded', expand);
-      sync();
-      // Newly shown cards are revealed by the global IntersectionObserver.
-      if (!expand) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  }
+  import { initMore } from '@/lib/more';
+
+  initMore();
 </script>
 
 <style>
@@ -179,9 +161,6 @@ import LabTry from '@/components/lab/LabTry.astro';
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1.5rem;
   }
-  :global(.js) .comp-grid:not(:global(.is-expanded)) [data-extra] {
-    display: none;
-  }
   .comp {
     display: flex;
     flex-direction: column;
@@ -225,17 +204,6 @@ import LabTry from '@/components/lab/LabTry.astro';
   }
   .comp__link:hover :global(svg:last-child) {
     transform: translate(2px, -2px);
-  }
-  .comp-more {
-    display: flex;
-    justify-content: center;
-    margin-top: 2rem;
-  }
-  .comp-more :global(.comp-more__icon) {
-    transition: transform 0.35s var(--ease-out);
-  }
-  .comp-more [aria-expanded='true'] :global(.comp-more__icon) {
-    transform: rotate(180deg);
   }
   @media (max-width: 800px) {
     .comp-grid {

@@ -839,7 +839,7 @@ const jsonLd = {
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('is-ready')));
 
     root.querySelectorAll<HTMLButtonElement>('[data-showcase-dir]').forEach((b) =>
-      b.addEventListener('click', () => ask(current + Number(b.dataset.showcaseDir)), { signal }),
+      b.addEventListener('click', () => (stopCoast(), ask(current + Number(b.dataset.showcaseDir))), { signal }),
     );
     root.addEventListener(
       'keydown',
@@ -847,6 +847,7 @@ const jsonLd = {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
         if ((e.target as HTMLElement).closest('input, textarea, select')) return;
         e.preventDefault();
+        stopCoast();
         ask(current + (e.key === 'ArrowRight' ? 1 : -1));
       },
       { signal },
@@ -854,15 +855,30 @@ const jsonLd = {
 
     // Side cards are inert, so their clicks land on the stage: the side of the front card says which.
     // A horizontal swipe (touch or pen) moves the cards; a mostly vertical one scrolls the page.
-    // A flick carries on: the faster the finger leaves, the more cards go by, each a little later
-    // than the one before, like momentum running down. Touching the stage again stops it.
+    // A flick carries on like a picker wheel: the cards leave at the finger's speed and slow down
+    // under friction, v(t) = v0·e^(−t/τ), until they settle. Each card's turn is timed from that
+    // curve and its transition lasts until the next one starts (linear while coasting, so the
+    // motion runs on), and the last one eases into place. Touching the stage again stops it.
     let downX = 0;
     let downY = 0;
     let swiped = false;
     let samples: { x: number; t: number }[] = [];
     let coast = 0;
-    const stopCoast = () => clearTimeout(coast);
-    signal.addEventListener('abort', stopCoast);
+    /** Transition length and curve for the next turn; no arguments puts the CSS defaults back. */
+    const spin = (ms?: number, ease?: string) => {
+      if (ms === undefined) {
+        root.style.removeProperty('--spin');
+        root.style.removeProperty('--spin-ease');
+      } else {
+        root.style.setProperty('--spin', `${Math.round(ms)}ms`);
+        root.style.setProperty('--spin-ease', ease ?? 'linear');
+      }
+    };
+    const stopCoast = () => {
+      clearTimeout(coast);
+      spin();
+    };
+    signal.addEventListener('abort', () => clearTimeout(coast));
     stage.addEventListener(
       'pointerdown',
       (e) => {
@@ -896,14 +912,30 @@ const jsonLd = {
         swiped = true;
         const dir = dx < 0 ? 1 : -1;
         const speed = Math.abs(e.clientX - first.x) / Math.max(16, e.timeStamp - first.t); // px per ms
-        // About 0.5 px/ms is an ordinary swipe (one card); a hard flick reaches 2+ (up to five).
-        const steps = Math.max(1, Math.min(5, Math.round(speed / 0.45)));
+        // One card's travel is about two thirds of its width (the side cards sit at ±64%).
+        const card = slides[current].offsetWidth * 0.64 || 240;
+        const TAU = 0.42; // s; larger coasts longer
+        const v0 = (speed * 1000) / card; // cards per second
+        const steps = Math.max(1, Math.min(12, Math.round(v0 * TAU)));
+        // Total run D cards; card k passes at t_k = −τ·ln(1 − k/D). Keep D past the last card.
+        const D = Math.max(steps + 0.4, v0 * TAU);
+        const at = (k: number) => -TAU * 1000 * Math.log(1 - k / D);
+        const SETTLE = 750;
         let k = 0;
         const step = () => {
+          const last = k === steps - 1;
+          if (last) spin(Math.max(SETTLE, at(k + 1) - at(k)), 'var(--ease-out)');
+          else spin(Math.max(60, at(k + 1) - at(k)));
           ask(current + dir);
-          if (++k < steps) coast = window.setTimeout(step, 110 + k * 70);
+          if (!last) {
+            k++;
+            coast = window.setTimeout(step, Math.max(60, at(k) - at(k - 1)));
+          } else coast = window.setTimeout(spin, SETTLE + 400);
         };
-        step();
+        if (steps === 1) {
+          spin();
+          ask(current + dir);
+        } else step();
       },
       { signal },
     );
@@ -1614,12 +1646,13 @@ const jsonLd = {
   .tool:not([data-pos]):not(:first-child) {
     opacity: 0;
   }
+  /* A flick sets --spin and --spin-ease per card, so the cards coast and slow down (see the script). */
   .showcase.is-ready .tool {
     transition:
-      transform 0.75s var(--ease-out),
-      opacity 0.55s ease,
-      filter 0.75s var(--ease-out),
-      box-shadow 0.75s var(--ease-out);
+      transform var(--spin, 0.75s) var(--spin-ease, var(--ease-out)),
+      opacity calc(var(--spin, 0.75s) * 0.73) ease,
+      filter var(--spin, 0.75s) var(--spin-ease, var(--ease-out)),
+      box-shadow var(--spin, 0.75s) var(--spin-ease, var(--ease-out));
   }
   .tool[data-pos='0'] {
     z-index: 3;
