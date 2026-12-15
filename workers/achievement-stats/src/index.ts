@@ -8,6 +8,7 @@
  *   PUT    /v1/ajie/likes/:postId      like a post (Bearer secret)
  *   DELETE /v1/ajie/likes/:postId      take the like back (Bearer secret)
  *   POST   /v1/hits                    count one article view/read or AI Lab event (anonymous)
+ *   GET    /v1/hits/counts             all-time article views and AI Lab runs, for the pages to show
  *   GET    /health
  *
  * Writes need the RATE_SALT secret; without it they answer 503 instead of rate limiting on a
@@ -51,6 +52,7 @@ const HIT_TARGET = /^(article:[a-z0-9][a-z0-9-]{0,59}|lab:[a-z0-9][a-z0-9-]{0,29
 const HIT_EVENTS: Record<string, Set<string>> = { article: new Set(['view', 'read']), lab: new Set(['open', 'run', 'done', 'fail']) };
 /** Longest run time a 'done' hit may add (a long video track), so one hit cannot skew the average. */
 const MAX_RUN_MS = 30 * 60_000;
+const COUNTS_TTL = 300;
 const TZ_OFFSET_MS = 8 * 3_600_000; // days in Taiwan time, as on the dashboard
 const MAX_BODY = 8 * 1024;
 const MAX_IDS = 64;
@@ -332,6 +334,16 @@ async function hit(req: Request, env: Env) {
   return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 }
 
+/** What the pages show: views per article and runs per lab target ('lab:<tool>' or 'lab:<tool>/<model>'). */
+async function hitCounts(env: Env) {
+  const { results } = await env.DB.prepare(
+    `SELECT target, SUM(n) AS n FROM hits
+      WHERE (target LIKE 'article:%' AND event = 'view') OR (target LIKE 'lab:%' AND event = 'run')
+      GROUP BY target`,
+  ).all<{ target: string; n: number }>();
+  return { version: 1, asOf: new Date().toISOString(), counts: Object.fromEntries(results.map((r) => [r.target, r.n])) };
+}
+
 async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const { pathname } = new URL(req.url);
   const m = req.method;
@@ -350,6 +362,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (pathname === '/v1/passport/rank') {
     if (m !== 'GET') throw new HttpError('METHOD_NOT_ALLOWED', 'Use GET.');
     return rank(req, env);
+  }
+  if (pathname === '/v1/hits/counts') {
+    if (m !== 'GET') throw new HttpError('METHOD_NOT_ALLOWED', 'Use GET.');
+    return cached(ctx, '/v1/hits/counts', COUNTS_TTL, COUNTS_TTL, () => hitCounts(env));
   }
   if (pathname === '/v1/hits') {
     if (m !== 'POST') throw new HttpError('METHOD_NOT_ALLOWED', 'Use POST.');

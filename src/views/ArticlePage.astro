@@ -105,6 +105,10 @@ const jsonLd = graph(
           <span>{a.written} <time datetime={data.date}>{day(data.date)}</time></span>
           {data.updated && <span>{a.updated} <time datetime={data.updated}>{day(data.updated)}</time></span>}
           <span>{a.minutes(mins)}</span>
+          <span class="art__views" data-hits={`article:${article.slug}`} data-hits-label={a.views} hidden>
+            <Icon name="lucide:eye" />
+            <span data-hits-n />
+          </span>
         </p>
         {tags.length > 0 && <ul class="art__tags">{tags.map((tag) => <li>{tag}</li>)}</ul>}
       </header>
@@ -223,7 +227,7 @@ const jsonLd = graph(
 
   // Anonymous counters (lib/hits): a view, and a read once the author box at the end comes into
   // view after at least half a minute on the page (a quick scroll to the bottom is not a read).
-  import { hit } from '@/lib/hits';
+  import { hit, showCounts } from '@/lib/hits';
   function initHits() {
     const art = document.querySelector<HTMLElement>('[data-article]');
     const end = document.querySelector('.art__author');
@@ -250,6 +254,9 @@ const jsonLd = graph(
     io.observe(end);
   }
   initHits();
+  // This article's views, again after a language switch rewrites the text.
+  void showCounts();
+  document.addEventListener('langswap', () => void showCounts());
 </script>
 
 <style>
@@ -263,6 +270,15 @@ const jsonLd = graph(
   .art__head {
     max-width: 46rem;
     margin: 0 auto clamp(2rem, 5vw, 3rem);
+  }
+  .art__views:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .art__views :global(svg) {
+    width: 0.95em;
+    height: 0.95em;
   }
   .art__crumb {
     display: inline-flex;

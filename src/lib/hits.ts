@@ -51,3 +51,54 @@ export function hit(target: string, event: HitEvent, ms?: number): void {
   }
   fetch(`${API}/v1/hits`, { method: 'POST', body, keepalive: true, mode: 'no-cors', credentials: 'omit' }).catch(() => {});
 }
+
+// ---------------------------------------------------------------- showing the counts
+
+const COUNTS_KEY = 'hits:counts:v1';
+const COUNTS_TTL = 5 * 60_000;
+let countsPromise: Promise<Record<string, number> | null> | null = null;
+
+/** All-time article views and AI Lab runs by target (GET /v1/hits/counts), kept 5 minutes per tab. */
+function counts(): Promise<Record<string, number> | null> {
+  if (!API) return Promise.resolve(null);
+  countsPromise ??= (async () => {
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(COUNTS_KEY) ?? 'null') as { t: number; counts: Record<string, number> } | null;
+      if (kept && Date.now() - kept.t < COUNTS_TTL) return kept.counts;
+    } catch {}
+    try {
+      const r = await fetch(`${API}/v1/hits/counts`, { credentials: 'omit' });
+      if (!r.ok) return null;
+      const { counts } = (await r.json()) as { counts: Record<string, number> };
+      try {
+        sessionStorage.setItem(COUNTS_KEY, JSON.stringify({ t: Date.now(), counts }));
+      } catch {}
+      return counts;
+    } catch {
+      return null;
+    }
+  })();
+  return countsPromise;
+}
+
+/**
+ * Fill every [data-hits] on the page: its value lists targets to add up ('lab:denoise/*' takes
+ * every target under that prefix), data-hits-label is the text with {n}, written into its
+ * [data-hits-n] child (or itself), and data-hits-title an optional tooltip. Shown from one up;
+ * hidden while the count is zero or unknown. Run again after a language switch (it rewrites the text).
+ */
+export async function showCounts(): Promise<void> {
+  const c = await counts();
+  if (!c) return;
+  const fmt = new Intl.NumberFormat(document.documentElement.lang || undefined);
+  const sum = (key: string) =>
+    key.endsWith('*') ? Object.entries(c).reduce((a, [t, n]) => a + (t.startsWith(key.slice(0, -1)) ? n : 0), 0) : (c[key] ?? 0);
+  for (const el of document.querySelectorAll<HTMLElement>('[data-hits]')) {
+    const n = el.dataset.hits!.split(/\s+/).filter(Boolean).reduce((a, k) => a + sum(k), 0);
+    el.hidden = n < 1;
+    if (n < 1) continue;
+    const text = (tpl: string | undefined) => (tpl ?? '{n}').replace('{n}', fmt.format(n));
+    (el.querySelector('[data-hits-n]') ?? el).textContent = text(el.dataset.hitsLabel);
+    if (el.dataset.hitsTitle) el.title = text(el.dataset.hitsTitle);
+  }
+}

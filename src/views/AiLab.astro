@@ -348,7 +348,13 @@ const jsonLd = {
                     {after && <Image class="tool__after" src={after} alt="" widths={[480, 960]} sizes="(min-width: 900px) 640px, 100vw" loading={loading} />}
                   </div>
                   <div class="tool__body">
-                    <p class="tool__count">{String(i + 1).padStart(2, '0')} / {String(shown.length).padStart(2, '0')}</p>
+                    <p class="tool__count">
+                      {String(i + 1).padStart(2, '0')} / {String(shown.length).padStart(2, '0')}
+                      <span class="tool__runs" data-hits={`lab:${tool.key} lab:${tool.key}/*`} data-hits-label={t.usage} hidden>
+                        <Icon name="lucide:play" />
+                        <span data-hits-n />
+                      </span>
+                    </p>
                     <h2 class="tool__name">
                       <Icon name={tool.icon} />
                       {name}
@@ -463,6 +469,10 @@ const jsonLd = {
                                 {formatStars(stars[m.links.code]!)}
                               </span>
                             )}
+                            <span class="pick__stars pick__runs" data-hits={`lab:${r.key}/${m.id}`} data-hits-title={t.modelRuns} hidden>
+                              <Icon name="lucide:play" />
+                              <span data-hits-n />
+                            </span>
                           </label>
                         ))}
                       </div>
@@ -785,7 +795,13 @@ const jsonLd = {
   import { setupTrack, type TrackConfig } from '@/lib/lab/track-ui';
   import { setupMusic, type MusicConfig } from '@/lib/lab/music-ui';
   import { begin, end, isMobile, mode, recover } from '@/lib/lab/guard';
-  import { hit } from '@/lib/hits';
+  import { hit, showCounts } from '@/lib/hits';
+
+  // Runs per tool and model (lib/hits), again after a language switch rewrites their text.
+  onPage((signal) => {
+    void showCounts();
+    document.addEventListener('langswap', () => void showCounts(), { signal });
+  });
 
   // The "a computer is recommended" note, for phones and tablets.
   onPage(() => {
@@ -1800,6 +1816,32 @@ const jsonLd = {
     color: var(--text-2);
     font-size: 1rem;
     line-height: 1.65;
+  }
+  .tool__count {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .tool__runs:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-family: var(--font-sans, inherit);
+    letter-spacing: normal;
+  }
+  .tool__runs :global(svg) {
+    width: 0.8em;
+    height: 0.8em;
+  }
+  .pick__runs[hidden] {
+    display: none;
+  }
+  .pick__stars.pick__runs :global(svg) {
+    color: var(--accent);
   }
   .tool__model {
     margin: 0;

@@ -42,6 +42,8 @@ export const articlesUi: Record<
     search: string;
     clear: string;
     noMatch: string;
+    /** Views of an article, with {n}. */
+    views: string;
   }
 > = {
   en: {
@@ -82,6 +84,7 @@ export const articlesUi: Record<
     search: 'Search articles',
     clear: 'Clear search',
     noMatch: 'No articles match.',
+    views: '{n} views',
   },
   'zh-tw': {
     nav: '技術文章',
@@ -121,6 +124,7 @@ export const articlesUi: Record<
     search: '搜尋文章',
     clear: '清除搜尋',
     noMatch: '找不到符合的文章。',
+    views: '{n} 次瀏覽',
   },
   'zh-cn': {
     nav: '技术文章',
@@ -160,6 +164,7 @@ export const articlesUi: Record<
     search: '搜索文章',
     clear: '清除搜索',
     noMatch: '没有符合的文章。',
+    views: '{n} 次浏览',
   },
   ja: {
     nav: '記事',
@@ -199,5 +204,6 @@ export const articlesUi: Record<
     search: '記事を検索',
     clear: '検索をクリア',
     noMatch: '該当する記事はありません。',
+    views: '{n} 回閲覧',
   },
 };

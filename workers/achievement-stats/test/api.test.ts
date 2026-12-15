@@ -35,6 +35,7 @@ beforeEach(async () => {
   await env.DB.batch([env.DB.prepare('DELETE FROM hits'), env.DB.prepare('DELETE FROM ajie_likes'), env.DB.prepare('DELETE FROM visitor_achievements'), env.DB.prepare('DELETE FROM visitors')]);
   await caches.default.delete(new Request('https://cache.internal/v1/passport/stats'));
   await caches.default.delete(new Request('https://cache.internal/v1/ajie/likes'));
+  await caches.default.delete(new Request('https://cache.internal/v1/hits/counts'));
 });
 
 describe('POST /v1/passport/sync', () => {
@@ -371,5 +372,20 @@ describe('POST /v1/hits', () => {
     expect((await send({ target: 'article:sunet', event: 'view' }, 'https://evil.example')).status).toBe(400);
     expect((await send(null, ORIGIN, 'GET')).status).toBe(405);
     expect(await rows()).toEqual([]);
+  });
+});
+
+describe('GET /v1/hits/counts', () => {
+  it('sums article views and lab runs over every day, leaving other events out', async () => {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO hits (day, target, event, n) VALUES ('2026-12-01', 'article:sunet', 'view', 3), ('2026-12-02', 'article:sunet', 'view', 4), ('2026-12-02', 'article:sunet', 'read', 2)"),
+      env.DB.prepare("INSERT INTO hits (day, target, event, n) VALUES ('2026-12-02', 'lab:denoise/sunet-awgn', 'run', 5), ('2026-12-02', 'lab:denoise/sunet-awgn', 'done', 4), ('2026-12-02', 'lab:denoise', 'open', 9), ('2026-12-02', 'lab:track', 'run', 1)"),
+    ]);
+    const res = await SELF.fetch(`${API}/v1/hits/counts`, { headers: { Origin: ORIGIN } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN);
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=300');
+    const body = (await res.json()) as { counts: Record<string, number> };
+    expect(body.counts).toEqual({ 'article:sunet': 7, 'lab:denoise/sunet-awgn': 5, 'lab:track': 1 });
   });
 });

@@ -102,6 +102,10 @@ const jsonLd = graph(
                     <span class="arts__topic">{a.topics[x.data.topic]}</span>
                     <span>{a.written} <time datetime={x.data.date}>{day(x.data.date)}</time></span>
                     <span>{a.minutes(minutes(x.body ?? '', lang))}</span>
+                    <span class="arts__views" data-hits={`article:${x.slug}`} data-hits-label={a.views} hidden>
+                      <Icon name="lucide:eye" />
+                      <span data-hits-n />
+                    </span>
                   </p>
                   <h2 class="arts__name">{x.data.title}</h2>
                   <p class="arts__desc">{x.data.description}</p>
@@ -129,6 +133,13 @@ const jsonLd = graph(
 
 <script>
   import { onPage } from '@/lib/page';
+  import { showCounts } from '@/lib/hits';
+
+  // Views per article (lib/hits), again after a language switch rewrites their text.
+  onPage((signal) => {
+    void showCounts();
+    document.addEventListener('langswap', () => void showCounts(), { signal });
+  });
 
   // Topic filter and search, both JS-only: without JS the tools stay hidden and every article shows.
   // The topic lives in the URL hash (e.g. #tracking) and the search in ?q=, so either can be linked.
@@ -489,6 +500,15 @@ const jsonLd = graph(
     gap: 1rem;
     color: var(--muted);
     font-size: 0.8rem;
+  }
+  .arts__views:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .arts__views :global(svg) {
+    width: 0.95em;
+    height: 0.95em;
   }
   .arts__name {
     font-family: var(--font-display);

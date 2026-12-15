@@ -26,6 +26,9 @@ interface LabUi {
   tools: Record<ToolKey, { name: string; desc: string }>;
   poweredBy: string;
   open: string;
+  /** How many times a tool's models have been run, with {n}; and one model's, for its tooltip. */
+  usage: string;
+  modelRuns: string;
   /** The showcase: its arrows and the index of every tool. */
   prevTool: string;
   nextTool: string;
@@ -174,6 +177,8 @@ const en: LabUi = {
   },
   poweredBy: 'Model',
   open: 'Try it',
+  usage: 'Run {n} times',
+  modelRuns: 'Run {n} times',
   prevTool: 'Previous tool',
   nextTool: 'Next tool',
   toolIndex: 'All tools',
@@ -349,6 +354,8 @@ const zhTw: LabUi = {
   },
   poweredBy: '模型',
   open: '試用',
+  usage: '已使用 {n} 次',
+  modelRuns: '已執行 {n} 次',
   prevTool: '上一個工具',
   nextTool: '下一個工具',
   toolIndex: '所有工具',
@@ -524,6 +531,8 @@ const zhCn: LabUi = {
   },
   poweredBy: '模型',
   open: '试用',
+  usage: '已使用 {n} 次',
+  modelRuns: '已运行 {n} 次',
   prevTool: '上一个工具',
   nextTool: '下一个工具',
   toolIndex: '所有工具',
@@ -699,6 +708,8 @@ const ja: LabUi = {
   },
   poweredBy: 'モデル',
   open: '試す',
+  usage: '{n} 回使用',
+  modelRuns: '{n} 回実行',
   prevTool: '前のツール',
   nextTool: '次のツール',
   toolIndex: 'すべてのツール',
