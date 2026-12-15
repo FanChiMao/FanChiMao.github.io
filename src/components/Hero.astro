@@ -1,7 +1,17 @@
 ---
-import { Image } from 'astro:assets';
+/**
+ * The professional hero: full screen, a vision pipeline running in 3D behind the introduction.
+ * The action-figure card goes in with Gaussian noise, flows through a restoration U-Net (feature
+ * maps drawn from the result) and comes out denoised; the result then lifts out to a separate detector, which draws oriented boxes.
+ * See lib/hero-scene.ts.
+ *
+ * Desktop: the stage is pinned and scrolling flies the camera through the network, one layer at a
+ * time, with a caption for each; at the top the run plays on its own in the overview. Phones and
+ * tablets: it plays on its own. Reduced motion: one still frame of the finished run. Without
+ * WebGL: the restored photo, dimmed.
+ */
+import { getImage } from 'astro:assets';
 import { Icon } from 'astro-icon/components';
-import bg from '@/assets/hero/1.webp';
 import figure from '@/assets/hero/3.webp';
 import { ui, type Locale } from '@/i18n/ui';
 import { site } from '@/lib/site';
@@ -12,239 +22,129 @@ interface Props {
 const { lang } = Astro.props;
 const t = ui[lang].hero;
 const pp = t.pipe;
-
-/** Seamless sine path spanning two periods of the viewBox so it can loop via translateX. */
-function wave(width: number, amp: number, len: number, y: number) {
-  let d = `M0 ${y}`;
-  for (let x = 0; x <= width * 2; x += len / 2) {
-    const dir = (x / (len / 2)) % 2 === 0 ? -1 : 1;
-    d += ` Q${x + len / 4} ${y + dir * amp} ${x + len / 2} ${y}`;
-  }
-  return d;
-}
 const words = t.name.split(' ');
 
-/*
- * Hand-labelled oriented boxes on hero/3.webp, in the image's own pixel space (682 x 720).
- * cx/cy = box centre, w/h = size in the object's upright frame,
- * a = orientation in degrees, 0-359 clockwise; an upright (axis-aligned) box is 0.
+// The scene samples a small copy of the card (cropped in the browser to CROP, 150 x 165 points per
+// sheet); the noisy input is made from it there too.
+const [px, still] = await Promise.all([getImage({ src: figure, width: 341, format: 'png' }), getImage({ src: figure, width: 1200, format: 'webp', quality: 72 })]);
+/** The card, centred, in the image's own pixels (682 x 720): height / width = ASPECT (1.1). */
+const CROP = { x: 82, y: 40, w: 600, h: 660 };
+
+/**
+ * Hand-labelled oriented boxes on hero/3.webp (682 x 720): centre, size in the object's upright
+ * frame, angle clockwise. Passed to the scene as fractions of CROP.
  */
-const W = figure.width;
-const H = figure.height;
-const sx = W / 682;
-const sy = H / 720;
-/*
- * The blister card sits right of the photo's centre (its title box is centred at x=393
- * of 682). Show the photo cropped on the left so the card is centred; boxes keep using
- * the photo's own pixel space via the SVG viewBox offset.
- */
-const CROP_L = (393 * 2 - 682) * sx;
-const VW = W - CROP_L;
-const dets = [
+const boxes = [
+  { cls: 'person', score: 0.97, cx: 331, cy: 454, w: 178, h: 404, a: 0, color: '#5cc6ff' },
   { cls: 'text', score: 0.99, cx: 393, cy: 154, w: 250, h: 92, a: 0, color: '#4ade80' },
   { cls: 'cup', score: 0.95, cx: 531, cy: 296, w: 72, h: 48, a: 0, color: '#f4c55a' },
   { cls: 'cup', score: 0.91, cx: 533, cy: 347, w: 72, h: 52, a: 0, color: '#f4c55a' },
-  { cls: 'person', score: 0.97, cx: 331, cy: 454, w: 178, h: 404, a: 0, color: '#5cc6ff' },
   { cls: 'playing_card', score: 0.92, cx: 528, cy: 450, w: 62, h: 86, a: 0, color: '#f87171' },
-  { cls: 'cup', score: 0.88, cx: 267, cy: 467, w: 40, h: 46, a: 0, color: '#f4c55a' },
-  // Neck points up-right: the upright guitar rotated 43 degrees clockwise.
+  // Neck points up-right: the upright guitar turned 43 degrees clockwise.
   { cls: 'guitar', score: 0.89, cx: 535, cy: 563.5, w: 58, h: 124, a: 43, color: '#a78bfa' },
-]
-  .map((d) => ({ ...d, cx: d.cx * sx, cy: d.cy * sy, w: d.w * sx, h: d.h * sy }))
-  .map((d) => {
-    // Half extents of the rotated box's axis-aligned bounds.
-    const r = (d.a * Math.PI) / 180;
-    const hw = (Math.abs(d.w * Math.cos(r)) + Math.abs(d.h * Math.sin(r))) / 2;
-    const hh = (Math.abs(d.w * Math.sin(r)) + Math.abs(d.h * Math.cos(r))) / 2;
-    return { ...d, name: pp.cls[d.cls as keyof typeof pp.cls], hw, hh };
-  });
-// Scan order = top of each box's bounds, so boxes appear as the scan line reaches them.
-const order = dets.map((d) => (d.cy - d.hh) / H);
-
-/* Tiny fully connected network: one input per detection -> 5 -> 5 -> outputs. */
-const NW = 560;
-const NH = 150;
-const layers = [dets.length, 5, 5, pp.classes.length];
-const LABEL_W = 190; // space right of the output layer for "0.94 AI R&D Engineer"
-const lx = layers.map((_, i) => 24 + (i * (NW - 24 - LABEL_W - 24)) / (layers.length - 1));
-const ly = (n: number) => Array.from({ length: n }, (_, j) => (NH * (j + 1)) / (n + 1));
-const nodes = layers.map((n, i) => ly(n).map((y) => ({ x: lx[i], y })));
-const edges = nodes.slice(0, -1).map((from, i) => from.flatMap((a) => nodes[i + 1].map((b) => ({ a, b }))));
-const label = (d: (typeof dets)[number]) => `${d.name} ${d.score.toFixed(2)} · ${d.a}°`;
-/* Tags sit above each box's bounds and are kept inside the image. CJK glyphs are ~full width. */
-const TAG_H = 27;
-const textWidth = (str: string) => [...str].reduce((w, ch) => w + (ch.codePointAt(0)! > 0x2e80 ? 21 : 12.6), 0);
-const tags = dets.map((d) => {
-  const w = textWidth(label(d)) + 14;
-  const x = Math.min(Math.max(CROP_L, d.cx - d.hw), W - w);
-  const top = d.cy - d.hh - TAG_H - 4;
-  return { x, y: top < 0 ? d.cy - d.hh + 4 : top, w };
-});
+  { cls: 'cup', score: 0.88, cx: 267, cy: 467, w: 40, h: 46, a: 0, color: '#f4c55a' },
+].map((d, i) => ({
+  id: `${d.cls}-${i}`,
+  name: pp.cls[d.cls as keyof typeof pp.cls],
+  score: d.score,
+  a: d.a,
+  color: d.color,
+  u: (d.cx - CROP.x) / CROP.w,
+  v: (d.cy - CROP.y) / CROP.h,
+  w: d.w / CROP.w,
+  h: d.h / CROP.h,
+}));
+const layers = [
+  { id: 'in', label: 'INPUT · NOISY σ50' },
+  { id: 'e1', label: 'ENC 1' },
+  { id: 'e2', label: 'ENC 2' },
+  { id: 'b', label: 'BOTTLENECK' },
+  { id: 'd2', label: 'DEC 2' },
+  { id: 'd1', label: 'DEC 1' },
+  { id: 'out', label: 'OUTPUT · DENOISED' },
+  { id: 'det', label: 'DETECTOR · OBB' },
+];
 ---
 
 <section class="hero" id="home" aria-label="Intro" data-hero>
-  <div class="hero__stage">
-    <div class="hero__bg" aria-hidden="true">
-      <Image src={bg} alt="" widths={[960, 1600, 2400]} sizes="100vw" quality={70} loading="eager" fetchpriority="high" />
-      <div class="hero__shade"></div>
+  <div class="hero__stage" data-hero-stage style="--focus: 0">
+    <img class="hero__still" src={still.src} alt="" aria-hidden="true" decoding="async" />
+    <canvas class="hero__canvas" data-hero-canvas aria-hidden="true" data-src={px.src} data-crop={JSON.stringify(CROP)} data-boxes={JSON.stringify(boxes)}></canvas>
+    <div class="hero__scrim" aria-hidden="true"></div>
+
+    <!-- Labels pinned to points of the 3D scene (moved by the script every frame). -->
+    <div class="hero__labels" aria-hidden="true" data-labels>
+      {layers.map((l) => <span class:list={['lbl', 'lbl--layer', { 'lbl--end': l.id === 'in' || l.id === 'out' || l.id === 'det' }]} data-anchor={`layer:${l.id}`}>{l.label}</span>)}
+      {
+        boxes.map((b) => (
+          <span class="lbl lbl--box" data-anchor={`box:${b.id}`} style={`--c:${b.color}`}>
+            {b.name} {b.score.toFixed(2)} · {b.a}°
+          </span>
+        ))
+      }
     </div>
 
-    <div class="hero__grid container">
-      <div class="hero__content">
-        <p class="hero__eyebrow">{t.position}</p>
+    <div class="hero__content container" data-hero-text>
+      <p class="hero__eyebrow">{t.position}</p>
 
-        <h1 class="hero__title">
-          {
-            words.map((w, i) => (
-              <>
-                <span class="word" style={`--w:${i}`}>
-                  {w}
-                </span>{' '}
-              </>
-            ))
-          }
-        </h1>
+      <h1 class="hero__title">
+        {
+          words.map((w, i) => (
+            <>
+              <span class="word" style={`--w:${i}`}>
+                {w}
+              </span>{' '}
+            </>
+          ))
+        }
+      </h1>
 
-        <p class="hero__rotator" data-rotator aria-live="polite">
-          {t.rotate.map((r, i) => <span class:list={['rot', { 'is-active': i === 0 }]} aria-hidden={i === 0 ? undefined : 'true'}>{r}</span>)}
-        </p>
+      <p class="hero__rotator" data-rotator aria-live="polite">
+        {t.rotate.map((r, i) => <span class:list={['rot', { 'is-active': i === 0 }]} aria-hidden={i === 0 ? undefined : 'true'}>{r}</span>)}
+      </p>
 
-        <div class="hero__taglines">
-          {t.taglines.map((line) => <p>{line}</p>)}
-        </div>
+      <p class="hero__tagline">{t.taglines[0]}</p>
 
-        <div class="hero__cta">
-          <a class="btn btn--primary" href="#publications">
-            <Icon name="lucide:book-open" />
-            {t.research}
-          </a>
-          <a class="btn btn--glass" href={site.resume} target="_blank" rel="noopener">
-            <Icon name="lucide:file-text" />
-            {t.resume}
-          </a>
-          <a class="btn btn--glass" href={site.github} target="_blank" rel="noopener">
-            <Icon name="mdi:github" />
-            {t.github}
-          </a>
-          <a class="btn btn--glass" href={site.linkedin.url} target="_blank" rel="noopener">
-            <Icon name="mdi:linkedin" />
-            {t.linkedin}
-          </a>
-        </div>
-
+      <div class="hero__cta">
+        <a class="btn btn--primary" href="#publications">
+          <Icon name="lucide:book-open" />
+          {t.research}
+        </a>
+        <a class="btn btn--glass" href={site.resume} target="_blank" rel="noopener">
+          <Icon name="lucide:file-text" />
+          {t.resume}
+        </a>
+        <a class="btn btn--glass btn--icon" href={site.github} target="_blank" rel="noopener" aria-label={t.github} title={t.github}>
+          <Icon name="mdi:github" />
+        </a>
+        <a class="btn btn--glass btn--icon" href={site.linkedin.url} target="_blank" rel="noopener" aria-label={t.linkedin} title={t.linkedin}>
+          <Icon name="mdi:linkedin" />
+        </a>
       </div>
 
-      <!-- Inference pipeline: scroll drives detection (stage 1) then classification (stage 2). -->
-      <figure class="pipe" data-pipe style="--scan: 0; --net: 0" aria-label={pp.aria}>
-        <header class="pipe__hud">
-          <span class="pipe__dot" aria-hidden="true"></span>
-          <span class="pipe__status" data-status data-ready={pp.ready} data-detect={pp.detecting} data-classify={pp.classifying} data-done={pp.done}>{pp.ready}</span>
-          <span class="pipe__stats">
-            <span>{pp.objects} <b data-count>0</b></span>
-            <span>{pp.latency} <b data-ms>–</b></span>
-          </span>
-        </header>
-
-        <div class="pipe__row">
-          <div class="pipe__view" style={`aspect-ratio: ${VW.toFixed(1)} / ${H}`}>
-            <Image src={figure} alt={pp.alt} widths={[360, 540, 720]} sizes="(min-width: 900px) 340px, 60vw" quality={78} loading="eager" />
-            <div class="pipe__scanned" aria-hidden="true"></div>
-            <div class="pipe__scan" aria-hidden="true"></div>
-            <svg class="pipe__boxes" viewBox={`${CROP_L.toFixed(1)} 0 ${VW.toFixed(1)} ${H}`} aria-hidden="true">
-              {
-                dets.map((d, i) => (
-                  <g class="det" data-det={i} data-at={order[i].toFixed(3)} style={`--c:${d.color}`}>
-                    <rect class="det__box" x={-d.w / 2} y={-d.h / 2} width={d.w} height={d.h} rx="3" pathLength="1" transform={`translate(${d.cx} ${d.cy}) rotate(${d.a})`} />
-                    <g class="det__tag" transform={`translate(${tags[i].x} ${tags[i].y})`}>
-                      <rect x="0" y="0" width={tags[i].w} height={TAG_H} rx="4" />
-                      <text x="7" y={TAG_H - 8}>
-                        {label(d)}
-                      </text>
-                    </g>
-                  </g>
-                ))
-              }
-            </svg>
-          </div>
-
-          <ol class="pipe__log" aria-label={pp.detections}>
-            {
-              dets.map((d, i) => (
-                <li data-log={i} style={`--c:${d.color}`}>
-                  <span class="pipe__swatch" aria-hidden="true"></span>
-                  <span class="pipe__cls">{d.name}</span>
-                  <span class="pipe__score">{d.score.toFixed(2)}</span>
-                  <span class="pipe__angle">{d.a}°</span>
-                </li>
-              ))
-            }
-          </ol>
-        </div>
-
-        <div class="pipe__stage2">
-          <div class="pipe__stage2-inner">
-        <svg class="pipe__net" viewBox={`0 0 ${NW} ${NH}`} aria-hidden="true">
-          {
-            edges.map((group, i) => (
-              <g class="net__edges" data-layer={i + 1}>
-                {group.map((e) => (
-                  <line x1={e.a.x} y1={e.a.y} x2={e.b.x} y2={e.b.y} />
-                ))}
-              </g>
-            ))
-          }
-          {
-            nodes.map((col, i) => (
-              <g class="net__nodes" data-layer={i}>
-                {col.map((n, j) => (
-                  <circle cx={n.x} cy={n.y} r={i === 0 ? 6 : 5} style={i === 0 ? `--c:${dets[j].color}` : undefined} data-in={i === 0 ? j : undefined} />
-                ))}
-              </g>
-            ))
-          }
-          <g class="net__labels">
-            {
-              nodes[nodes.length - 1].map((n, i) => (
-                <text class:list={{ 'is-top': i === 0 }} x={n.x + 14} y={n.y} data-olabel={i}>
-                  <tspan class="net__prob" data-oprob>
-                    0.00
-                  </tspan>
-                  <tspan dx="8">{pp.classes[i]}</tspan>
-                </text>
-              ))
-            }
-          </g>
-        </svg>
-
-        <ol class="pipe__out" aria-label={pp.output}>
-          {
-            pp.classes.map((c, i) => (
-              <li class:list={{ 'is-top': i === 0 }} data-out={pp.probs[i]}>
-                <span class="pipe__label">{c}</span>
-                <span class="pipe__bar"><span></span></span>
-                <span class="pipe__prob" data-prob>0.00</span>
-              </li>
-            ))
-          }
-        </ol>
-          </div>
-        </div>
-
-        <p class="pipe__hint" aria-hidden="true">
-          <Icon name="lucide:mouse" />
-          {pp.hint}
-        </p>
-      </figure>
+      <ul class="hero__focus" aria-label={pp.aria}>
+        {t.focus.map((f, i) => <li style={`--i:${i}`}>{f}</li>)}
+      </ul>
     </div>
 
-    <svg class="hero__wave" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true">
-      <path class="w w1" d={wave(1440, 18, 240, 60)}></path>
-      <path class="w w2" d={wave(1440, 10, 180, 66)}></path>
-      <path class="w w3" d={wave(1440, 26, 360, 56)}></path>
-    </svg>
+    <!-- While flying through (desktop scroll): what the current layer does. -->
+    <ol class="hero__steps" aria-hidden="true" data-steps>
+      {
+        t.steps.map((s, i) => (
+          <li class="step" data-step={i}>
+            <span class="step__n">
+              {String(i + 1).padStart(2, '0')} / {String(t.steps.length).padStart(2, '0')}
+            </span>
+            <b class="step__t">{s.t}</b>
+            <span class="step__d">{s.d}</span>
+          </li>
+        ))
+      }
+    </ol>
+
 
     <a class="hero__scroll" href="#about" aria-label={t.scroll}>
-      <span>{t.scroll}</span>
+      <span class="hero__scroll-hint">{pp.hint}</span>
       <Icon name="lucide:arrow-down" />
     </a>
   </div>
@@ -252,10 +152,13 @@ const tags = dets.map((d) => {
 
 <script>
   import { track } from '@/lib/passport';
-  // ---- Rotating subtitle
-  const root = document.querySelector<HTMLElement>('[data-rotator]');
-  const items = root ? Array.from(root.querySelectorAll<HTMLElement>('.rot')) : [];
+  import type { Box, HeroScene, Pixels } from '@/lib/hero-scene';
+
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---- Rotating subtitle
+  const rot = document.querySelector<HTMLElement>('[data-rotator]');
+  const items = rot ? Array.from(rot.querySelectorAll<HTMLElement>('.rot')) : [];
   if (items.length > 1 && !reduce) {
     let i = 0;
     const show = () => items.forEach((el, k) => (k === i ? el.removeAttribute('aria-hidden') : el.setAttribute('aria-hidden', 'true')));
@@ -269,128 +172,191 @@ const tags = dets.map((d) => {
     document.addEventListener('langswap', show);
   }
 
-  // ---- Scroll-driven inference pipeline
+  // ---- The 3D scene
   const hero = document.querySelector<HTMLElement>('[data-hero]')!;
-  const pipe = hero.querySelector<HTMLElement>('[data-pipe]')!;
-  const dets = Array.from(pipe.querySelectorAll<SVGGElement>('[data-det]'));
-  const logs = Array.from(pipe.querySelectorAll<HTMLElement>('[data-log]'));
-  const inputs = Array.from(pipe.querySelectorAll<SVGCircleElement>('[data-in]'));
-  const edgeLayers = Array.from(pipe.querySelectorAll<SVGGElement>('.net__edges'));
-  const nodeLayers = Array.from(pipe.querySelectorAll<SVGGElement>('.net__nodes'));
-  const outs = Array.from(pipe.querySelectorAll<HTMLElement>('[data-out]'));
-  const oLabels = Array.from(pipe.querySelectorAll<SVGTextElement>('[data-olabel]'));
-  const status = pipe.querySelector<HTMLElement>('[data-status]')!;
-  const count = pipe.querySelector<HTMLElement>('[data-count]')!;
-  const ms = pipe.querySelector<HTMLElement>('[data-ms]')!;
-  const pinned = matchMedia('(min-width: 900px)');
+  const stage = hero.querySelector<HTMLElement>('[data-hero-stage]')!;
+  const canvas = hero.querySelector<HTMLCanvasElement>('[data-hero-canvas]')!;
+  const labels = new Map(Array.from(hero.querySelectorAll<HTMLElement>('[data-anchor]'), (el) => [el.dataset.anchor!, el]));
+  /** Desktop with motion: the stage is pinned and scrolling runs the model. */
+  const pinned = matchMedia('(min-width: 900px) and (prefers-reduced-motion: no-preference)');
 
   const clamp = (v: number) => Math.min(1, Math.max(0, v));
   const seg = (p: number, a: number, b: number) => clamp((p - a) / (b - a));
-  const ease = (x: number) => 1 - Math.pow(1 - x, 3);
 
-  /** 0..1 progress. Desktop: through the pinned hero. Mobile: as the panel crosses the viewport. */
-  function progress() {
-    if (reduce) return 1;
-    const vh = innerHeight;
-    if (pinned.matches) {
-      const r = hero.getBoundingClientRect();
-      return clamp(-r.top / Math.max(1, r.height - vh));
+  /** The card cropped to `crop` (in the 682 x 720 original's pixels), and a noisy copy of it. */
+  async function pixels(src: string, crop: { x: number; y: number; w: number; h: number }): Promise<[Pixels, Pixels]> {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const k = img.naturalWidth / 682;
+    const c = document.createElement('canvas');
+    c.width = Math.round(crop.w * k);
+    c.height = Math.round(crop.h * k);
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(img, crop.x * k, crop.y * k, crop.w * k, crop.h * k, 0, 0, c.width, c.height);
+    const clear = g.getImageData(0, 0, c.width, c.height).data;
+    // Additive white Gaussian noise, sigma 50 (of 255), drawn per channel (Box-Muller).
+    const noisy = new Uint8ClampedArray(clear.length);
+    const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+    for (let i = 0; i < clear.length; i += 4) {
+      for (let ch = 0; ch < 3; ch++) noisy[i + ch] = clear[i + ch] + gauss() * 50;
+      noisy[i + 3] = 255;
     }
-    const r = pipe.getBoundingClientRect();
-    return clamp((vh * 0.92 - r.top) / (r.height + vh * 0.25));
+    return [
+      { w: c.width, h: c.height, data: noisy },
+      { w: c.width, h: c.height, data: clear },
+    ];
   }
 
-  let last = -1;
-  let armed = false;
-  function render() {
-    const p = progress();
-    if (Math.abs(p - last) < 0.0005) return;
-    last = p;
-    const scan = seg(p, 0.04, 0.5);
-    const net = seg(p, 0.52, 0.94);
-    pipe.style.setProperty('--scan', scan.toFixed(4));
-    pipe.style.setProperty('--net', net.toFixed(4));
-    pipe.classList.toggle('is-scanning', scan > 0 && scan < 1);
-    pipe.classList.toggle('is-started', p > 0.02);
+  const webgl = (() => {
+    try {
+      return !!document.createElement('canvas').getContext('webgl2');
+    } catch {
+      return false;
+    }
+  })();
 
-    // Stage 1: boxes, log rows and input nodes switch on as the scan line passes them.
-    let found = 0;
-    dets.forEach((d, i) => {
-      const on = scan >= Number(d.dataset.at) + 0.02;
-      if (on) found++;
-      d.classList.toggle('is-on', on);
-      logs[i]?.classList.toggle('is-on', on);
-      inputs[i]?.classList.toggle('is-on', on);
+  async function start() {
+    const [{ createHeroScene, SPAN }, [input, output]] = await Promise.all([import('@/lib/hero-scene'), pixels(canvas.dataset.src!, JSON.parse(canvas.dataset.crop!))]);
+    const boxes = JSON.parse(canvas.dataset.boxes!) as Box[];
+    let lastStep = -2;
+    const steps = Array.from(hero.querySelectorAll<HTMLElement>('[data-step]'));
+    const scene: HeroScene = createHeroScene(canvas, {
+      input,
+      output,
+      boxes,
+      onFrame(anchors, run) {
+        for (const [id, el] of labels) {
+          const a = anchors[id];
+          if (!a) continue;
+          el.style.transform = `translate3d(${a.x.toFixed(1)}px, ${a.y.toFixed(1)}px, 0)`;
+          el.classList.toggle('is-on', a.on);
+        }
+        // The caption follows the camera.
+        if (run.stage !== lastStep) {
+          lastStep = run.stage;
+          steps.forEach((el, i) => el.classList.toggle('is-active', i === run.stage));
+        }
+      },
     });
-    count.textContent = String(found);
-    pipe.classList.toggle('has-dets', found > 0);
-    pipe.classList.toggle('is-classify', net > 0);
-    ms.textContent = scan > 0 ? `${Math.round(6 + scan * 17 + net * 4)} ms` : '–';
+    document.addEventListener('langswap', () => (lastStep = -2));
 
-    // Stage 2: light layers in turn, then fill the softmax.
-    edgeLayers.forEach((g, i) => g.classList.toggle('is-on', net > 0.08 + i * 0.24));
-    nodeLayers.forEach((g, i) => i > 0 && g.classList.toggle('is-on', net > 0.2 + (i - 1) * 0.24));
-    const fill = ease(seg(net, 0.72, 1));
-    // Output labels next to the last layer appear one by one as the softmax fills.
-    oLabels.forEach((l, i) => {
-      l.classList.toggle('is-on', net > 0.7 + i * 0.06);
-      l.querySelector('[data-oprob]')!.textContent = (Number(outs[i].dataset.out) * fill).toFixed(2);
-    });
-    outs.forEach((o) => {
-      const v = Number(o.dataset.out) * fill;
-      o.style.setProperty('--v', v.toFixed(4));
-      o.querySelector('[data-prob]')!.textContent = v.toFixed(2);
-    });
-    pipe.classList.toggle('is-done', net >= 1);
-    // 52Hz Logbook: one run = back to the start, then all the way to the result.
-    if (p <= 0.02) armed = true;
-    else if (net >= 1 && armed) {
-      armed = false;
-      track('pipeline', String(Date.now()));
+    const light = () => document.documentElement.dataset.theme !== 'dark';
+    scene.setTheme(light());
+    scene.resize();
+    new MutationObserver(() => {
+      scene.setTheme(light());
+      if (reduce) scene.still();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    stage.classList.add('is-live');
+
+    if (reduce) {
+      scene.still();
+      addEventListener('resize', () => (scene.resize(), scene.still()));
+      return;
     }
 
-    status.textContent = (net >= 1 ? status.dataset.done : net > 0 ? status.dataset.classify : scan > 0 ? status.dataset.detect : status.dataset.ready) ?? '';
+    // The run: scrolling through the pinned stage flies the camera through it on desktop; at the
+    // very top (and on phones) it plays on its own in the overview, one run every few seconds.
+    const t0 = performance.now();
+    let armed = true;
+    let runDone = false;
+    function update() {
+      const auto = ((performance.now() - t0) / 1000) % 11;
+      const autoP = clamp(auto / 8);
+      const autoX = 0.6 + autoP * (SPAN - 0.6);
+      if (pinned.matches) {
+        const r = hero.getBoundingClientRect();
+        const p = clamp(-r.top / Math.max(1, r.height - innerHeight));
+        const f = seg(p, 0, 0.05);
+        stage.style.setProperty('--focus', f.toFixed(3));
+        scene.setFocus(f);
+        const byScroll = p > 0.005;
+        scene.setFlight(byScroll);
+        scene.setRun(byScroll ? seg(p, 0.03, 0.97) * SPAN : autoX);
+        // 52Hz Logbook: one run = back to the top, then scrolled all the way to the result.
+        if (!byScroll) armed = true;
+        else if (armed && p >= 0.97) {
+          armed = false;
+          track('pipeline', String(Date.now()));
+        }
+      } else {
+        stage.style.setProperty('--focus', '0');
+        scene.setFocus(0);
+        scene.setFlight(false);
+        scene.setRun(autoX);
+        // Phones: a run counts when it finishes after the hero has been scrolled away and back.
+        if (autoP >= 1 && !runDone) {
+          runDone = true;
+          if (armed) {
+            armed = false;
+            track('pipeline', String(Date.now()));
+          }
+        } else if (autoP < 1) runDone = false;
+      }
+    }
+
+    let visible = true;
+    let ticking = 0;
+    const loop = () => {
+      ticking = requestAnimationFrame(loop);
+      update();
+    };
+    const run = (on: boolean) => {
+      if (on && visible && !document.hidden) {
+        scene.play();
+        if (!ticking) ticking = requestAnimationFrame(loop);
+      } else {
+        scene.pause();
+        cancelAnimationFrame(ticking);
+        ticking = 0;
+      }
+    };
+    new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting;
+      if (!visible && !pinned.matches) armed = true;
+      run(visible);
+    }).observe(stage);
+    document.addEventListener('visibilitychange', () => run(!document.hidden));
+    addEventListener('resize', () => scene.resize());
+    hero.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      scene.setPointer((e.clientX / innerWidth) * 2 - 1, -((e.clientY / innerHeight) * 2 - 1));
+    });
+    hero.addEventListener('pointerleave', () => scene.setPointer(0, 0));
+    run(true);
   }
 
-  let queued = false;
-  const onScroll = () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => {
-      queued = false;
-      render();
-    });
-  };
-  addEventListener('scroll', onScroll, { passive: true });
-  addEventListener('resize', () => {
-    last = -1;
-    onScroll();
-  });
-  pinned.addEventListener('change', () => {
-    last = -1;
-    onScroll();
-  });
-  render();
+  if (webgl) start().catch((e) => (console.error('hero scene', e), stage.classList.remove('is-live')));
 </script>
 
 <style>
   .hero {
+    --ink: var(--hero-ink);
+    --ink-2: rgb(255 255 255 / 0.72);
+    --ink-3: rgb(255 255 255 / 0.5);
+    --void: #03060d;
     position: relative;
-    color: var(--hero-ink);
-    background: #03060d;
+    color: var(--ink);
+    background: var(--void);
     isolation: isolate;
+  }
+  :global([data-theme='light']) .hero {
+    --ink-2: rgb(12 18 34 / 0.72);
+    --ink-3: rgb(12 18 34 / 0.5);
+    --void: var(--bg);
   }
   .hero__stage {
     position: relative;
     min-height: 100svh;
+    overflow: hidden;
     display: grid;
     align-items: center;
-    overflow: hidden;
   }
-  /* Desktop: pin the stage while the extra scroll height runs the pipeline. */
+  /* Desktop: pin the stage while the extra scroll height runs the model. */
   @media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
     .hero {
-      height: 240svh;
+      height: 560svh;
     }
     .hero__stage {
       position: sticky;
@@ -399,564 +365,270 @@ const tags = dets.map((d) => {
     }
   }
 
-  /* ---- Background: one slow Ken Burns plate */
-  .hero__bg {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-  }
-  .hero__bg :global(img) {
+  /* ---- Scene */
+  .hero__canvas,
+  .hero__still {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
+  }
+  .hero__canvas {
+    z-index: 0;
+    opacity: 0;
+    transition: opacity 1.2s var(--ease-out);
+  }
+  .hero__stage.is-live .hero__canvas {
+    opacity: 1;
+  }
+  /* Without WebGL (or until it starts) the restored photo stands in, dimmed. */
+  .hero__still {
+    z-index: 0;
     object-fit: cover;
-    animation: kenburns 30s ease-in-out infinite alternate;
+    opacity: 0.22;
+    filter: saturate(0.7);
+    transition: opacity 1s;
   }
-  @keyframes kenburns {
-    from {
-      transform: scale(1.04);
-    }
-    to {
-      transform: scale(1.16) translate3d(-1.5%, -1%, 0);
-    }
+  .hero__stage.is-live .hero__still {
+    opacity: 0;
   }
-  .hero__shade {
+  .hero__scrim {
     position: absolute;
     inset: 0;
+    z-index: 1;
+    pointer-events: none;
     background:
-      radial-gradient(120% 80% at 15% 40%, rgb(3 6 13 / 0.5), rgb(3 6 13 / 0.9) 75%),
-      linear-gradient(180deg, rgb(3 6 13 / 0.55) 0%, transparent 30%, rgb(3 6 13 / 0.6) 85%, var(--bg) 100%);
+      radial-gradient(130% 90% at 70% 45%, transparent 40%, color-mix(in srgb, var(--void) 80%, transparent) 100%),
+      linear-gradient(90deg, color-mix(in srgb, var(--void) calc(88% - var(--focus) * 88%), transparent) 0%, color-mix(in srgb, var(--void) calc(55% - var(--focus) * 55%), transparent) 34%, transparent 58%),
+      linear-gradient(180deg, transparent 70%, var(--bg) 100%);
   }
 
-  .hero__grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-    gap: clamp(2rem, 4vw, 4rem);
-    align-items: center;
-    padding-block: calc(var(--nav-h) + 1.5rem) 6.5rem;
+  /* ---- Labels on the scene */
+  .hero__labels {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .lbl {
+    position: absolute;
+    top: 0;
+    left: 0;
+    opacity: 0;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    letter-spacing: 0.12em;
+    white-space: nowrap;
+    transition: opacity 0.5s;
+    will-change: transform;
+  }
+  .lbl--layer {
+    translate: -50% -100%;
+    color: var(--ink-3);
+  }
+  .lbl--end {
+    color: var(--ink-2);
+  }
+  .hero__stage.is-live .lbl--layer.is-on {
+    opacity: calc(1 - var(--focus) * 0.3);
+    animation: rise 0.8s 1.8s var(--ease-out) both;
+  }
+  .lbl--box {
+    translate: 0 -100%;
+    padding: 0.1rem 0.4rem;
+    border-radius: 3px;
+    background: var(--c);
+    color: #0b1020;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+  .lbl--box.is-on {
+    opacity: 0.95;
   }
 
   /* ---- Text */
   .hero__content {
+    position: relative;
+    z-index: 3;
     display: grid;
+    justify-items: start;
     gap: 1.1rem;
-    min-width: 0;
+    padding-block: calc(var(--nav-h) + 2rem) 7rem;
+    opacity: calc(1 - var(--focus) * 1.25);
+    translate: calc(var(--focus) * -40px) 0;
+  }
+  .hero__content > * {
+    max-width: 38rem;
   }
   .hero__eyebrow {
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
-    width: fit-content;
-    padding: 0.4rem 0.9rem;
-    border-radius: 999px;
-    border: 1px solid rgb(255 255 255 / 0.18);
-    background: rgb(255 255 255 / 0.08);
-    backdrop-filter: blur(10px);
-    font-size: 0.88rem;
-    font-weight: 500;
-    animation: rise 0.9s 0.1s var(--ease-out) both;
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+    animation: rise 0.8s 0.1s var(--ease-out) both;
   }
   .hero__title {
-    font-size: clamp(2.5rem, 5vw, 4.4rem);
-    font-weight: 700;
-    letter-spacing: -0.04em;
-    line-height: 1.02;
+    margin: 0;
+    max-width: 14ch;
+    font-family: var(--font-display);
+    font-size: clamp(2.8rem, 6.6vw, 6.2rem);
+    font-weight: 600;
+    line-height: 0.98;
+    letter-spacing: -0.035em;
   }
   .word {
     display: inline-block;
-    animation: word 1s calc(0.25s + var(--w) * 0.09s) var(--ease-out) both;
-  }
-  @keyframes word {
-    from {
-      opacity: 0;
-      transform: translateY(0.45em) rotate(4deg);
-      filter: blur(10px);
-    }
+    animation: rise 0.9s calc(0.2s + var(--w) * 0.08s) var(--ease-out) both;
   }
   .hero__rotator {
+    position: relative;
     display: grid;
+    margin: 0;
     font-family: var(--font-display);
-    font-size: clamp(1.3rem, 2.6vw, 2rem);
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    min-height: 1.3em;
-    animation: rise 0.9s 0.6s var(--ease-out) both;
+    font-size: clamp(1.2rem, 2.2vw, 1.6rem);
+    font-weight: 500;
+    color: var(--accent);
+    animation: rise 0.8s 0.5s var(--ease-out) both;
   }
   .rot {
     grid-area: 1 / 1;
-    width: fit-content;
-    background: linear-gradient(90deg, #7dd3fc, #c4b5fd 60%, #f0abfc);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
     opacity: 0;
-    transform: translateY(0.6em);
-    filter: blur(8px);
+    translate: 0 0.5em;
     transition:
-      opacity 0.7s var(--ease-out),
-      transform 0.7s var(--ease-out),
-      filter 0.7s var(--ease-out);
+      opacity 0.5s,
+      translate 0.6s var(--ease-out);
   }
   .rot.is-active {
     opacity: 1;
-    transform: none;
-    filter: none;
+    translate: 0 0;
   }
-  .hero__taglines {
-    display: grid;
-    gap: 0.2rem;
-    max-width: 36rem;
-    font-size: clamp(0.98rem, 1.4vw, 1.08rem);
-    color: rgb(255 255 255 / 0.82);
-    animation: rise 0.9s 0.75s var(--ease-out) both;
+  .hero__tagline {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: clamp(1rem, 1.3vw, 1.12rem);
+    line-height: 1.7;
+    animation: rise 0.8s 0.6s var(--ease-out) both;
   }
   .hero__cta {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.75rem;
-    margin-top: 0.3rem;
-    animation: rise 0.9s 0.9s var(--ease-out) both;
+    gap: 0.6rem;
+    margin-top: 0.4rem;
+    animation: rise 0.8s 0.7s var(--ease-out) both;
   }
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(20px);
-    }
+  .btn--icon {
+    padding-inline: 0.75rem;
   }
-
-  /* ---- Inference panel. Colours are tokens so the light theme can retune them. */
-  .pipe {
-    --line: rgb(255 255 255 / 0.12);
-    --dim: rgb(255 255 255 / 0.55);
-    --pipe-bg: rgb(7 11 22 / 0.72);
-    --pipe-ink: rgb(255 255 255 / 0.85);
-    --pipe-strong: #fff;
-    --pipe-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.8);
-    --edge: rgb(255 255 255 / 0.08);
-    --edge-on: rgb(92 198 255 / 0.45);
-    --node: #0b1424;
-    --node-stroke: rgb(255 255 255 / 0.25);
-    --node-on: #5cc6ff;
-    --node-on-stroke: #bfe9ff;
-    --label: rgb(255 255 255 / 0.55);
-    --hi: #7dd3fc;
-    --hi-glow: #5cc6ff;
-    --track: rgb(255 255 255 / 0.08);
-    --bar: rgb(255 255 255 / 0.35);
-    position: relative;
-    display: grid;
-    gap: 0.75rem;
-    min-width: 0;
-    margin: 0;
-    padding: 0.9rem;
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    background: var(--pipe-bg);
-    backdrop-filter: blur(14px);
-    box-shadow: var(--pipe-shadow);
+  /* The glass buttons are made for a dark backdrop. */
+  :global([data-theme='light']) .hero .btn--glass {
+    --btn-bg: rgb(255 255 255 / 0.7);
+    --btn-fg: var(--text);
+    border-color: rgb(12 18 34 / 0.16);
+  }
+  .hero__focus {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.1rem;
+    margin: 0.8rem 0 0;
+    padding: 0;
+    list-style: none;
     font-family: var(--font-mono);
     font-size: 0.74rem;
-    color: var(--pipe-ink);
-    animation: rise 1s 0.5s var(--ease-out) both;
+    letter-spacing: 0.06em;
+    color: var(--ink-3);
   }
-  .pipe__hud {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-  }
-  .pipe__dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #4ade80;
-    box-shadow: 0 0 10px #4ade80;
-  }
-  .pipe.is-scanning .pipe__dot,
-  .pipe:not(.is-done).is-started .pipe__dot {
-    background: #f4c55a;
-    box-shadow: 0 0 10px #f4c55a;
-    animation: blink 0.8s steps(2) infinite;
-  }
-  @keyframes blink {
-    50% {
-      opacity: 0.3;
-    }
-  }
-  .pipe__status {
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .pipe__stats {
-    display: flex;
-    gap: 0.9rem;
-    margin-left: auto;
-    color: var(--dim);
-  }
-  .pipe__stats b {
-    color: var(--pipe-strong);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* Image starts centred; the log column opens beside it as detections arrive. */
-  .pipe__row {
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-  }
-  .pipe__view {
-    flex: none;
-  }
-  .pipe__view {
-    position: relative;
-    height: clamp(200px, 32svh, 330px);
-    overflow: hidden;
-    border-radius: 10px;
-    background: #e8e4df;
-  }
-  .pipe__view > :global(img) {
-    display: block;
-    width: 100%;
-    height: 100%;
-    /* Cropped on the left only (see CROP_L), so the card is centred. */
-    object-fit: cover;
-    object-position: 100% 50%;
-  }
-  /* Region already scanned gets a faint grid tint; the scan line sits at its edge. */
-  .pipe__scanned {
-    position: absolute;
-    inset: 0 0 auto;
-    height: calc(var(--scan) * 100%);
-    background:
-      linear-gradient(rgb(92 198 255 / 0.08), rgb(92 198 255 / 0.08)),
-      repeating-linear-gradient(0deg, rgb(92 198 255 / 0.12) 0 1px, transparent 1px 14px),
-      repeating-linear-gradient(90deg, rgb(92 198 255 / 0.12) 0 1px, transparent 1px 14px);
-    pointer-events: none;
-  }
-  .pipe__scan {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: calc(var(--scan) * 100%);
-    height: 2px;
-    background: #5cc6ff;
-    box-shadow:
-      0 0 12px 2px rgb(92 198 255 / 0.8),
-      0 -24px 30px rgb(92 198 255 / 0.25);
-    opacity: 0;
-    transition: opacity 0.3s;
-    pointer-events: none;
-  }
-  .pipe.is-scanning .pipe__scan {
-    opacity: 1;
-  }
-  .pipe__boxes {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
-  }
-  .det__box {
-    fill: color-mix(in srgb, var(--c) 10%, transparent);
-    stroke: var(--c);
-    stroke-width: 3.5;
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-    opacity: 0;
-    transition:
-      stroke-dashoffset 0.6s var(--ease-out),
-      opacity 0.2s;
-  }
-  .det__tag {
-    opacity: 0;
-    transition: opacity 0.3s 0.35s;
-  }
-  .det__tag rect {
-    fill: var(--c);
-  }
-  .det__tag text {
-    font-family: var(--font-mono);
-    font-size: 21px;
-    font-weight: 700;
-    fill: #071019;
-  }
-  .det.is-on .det__box {
-    stroke-dashoffset: 0;
-    opacity: 1;
-  }
-  .det.is-on .det__tag {
-    opacity: 1;
-  }
-
-  .pipe__log {
-    display: grid;
-    align-content: start;
-    gap: 0.3rem;
-    width: 0;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    list-style: none;
-    transition:
-      width 0.55s var(--ease-out),
-      margin 0.55s var(--ease-out);
-  }
-  .pipe.has-dets .pipe__log {
-    width: 10.25rem;
-    margin-left: 0.65rem;
-  }
-  /* Rows exist only once their object has been detected, in detection order. */
-  .pipe__log li {
-    display: none;
-    align-items: center;
-    gap: 0.4rem;
-    min-width: 10.25rem;
-    padding: 0.28rem 0.45rem;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--c) 12%, transparent);
-  }
-  .pipe__log li.is-on {
-    display: flex;
-    animation: log-in 0.35s var(--ease-out);
-  }
-  @keyframes log-in {
-    from {
-      opacity: 0;
-      transform: translateX(10px);
-    }
-  }
-  .pipe__swatch {
-    width: 8px;
-    height: 8px;
-    flex: none;
-    border-radius: 2px;
-    background: var(--c);
-  }
-  .pipe__cls {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .pipe__score {
-    margin-left: auto;
-    color: var(--pipe-strong);
-    font-variant-numeric: tabular-nums;
-  }
-  .pipe__angle {
-    color: var(--dim);
-  }
-
-  /* Stage 2 (network + softmax) unfolds only after every box is on the image. */
-  .pipe__stage2 {
-    display: grid;
-    grid-template-rows: 0fr;
-    opacity: 0;
-    transition:
-      grid-template-rows 0.6s var(--ease-out),
-      opacity 0.45s 0.1s;
-  }
-  .pipe.is-classify .pipe__stage2 {
-    grid-template-rows: 1fr;
-    opacity: 1;
-  }
-  .pipe__stage2-inner {
-    display: grid;
-    gap: 0.75rem;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  /* Network */
-  .pipe__net {
-    width: 100%;
-    height: auto;
-    max-height: 18svh;
-  }
-  .net__edges line {
-    stroke: var(--edge);
-    stroke-width: 1;
-    transition: stroke 0.5s;
-  }
-  .net__edges.is-on line {
-    stroke: var(--edge-on);
-    stroke-dasharray: 4 6;
-    animation: flow 0.9s linear infinite;
-  }
-  @keyframes flow {
-    to {
-      stroke-dashoffset: -10;
-    }
-  }
-  .net__nodes circle {
-    fill: var(--node);
-    stroke: var(--node-stroke);
-    stroke-width: 1.5;
-    transition:
-      fill 0.4s,
-      stroke 0.4s;
-  }
-  .net__nodes circle[data-in].is-on {
-    fill: var(--c);
-    stroke: var(--c);
-  }
-  .net__nodes.is-on circle {
-    fill: var(--node-on);
-    stroke: var(--node-on-stroke);
-  }
-
-  .net__labels text {
-    dominant-baseline: middle;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    fill: var(--label);
-    opacity: 0;
-    transform: translateX(-6px);
-    transform-box: fill-box;
-    transition:
-      opacity 0.35s,
-      transform 0.35s var(--ease-out);
-  }
-  .net__labels text.is-on {
-    opacity: 1;
-    transform: none;
-  }
-  .net__labels .net__prob {
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-  }
-  .net__labels text.is-top {
-    font-size: 14px;
-    font-weight: 700;
-    fill: var(--pipe-strong);
-  }
-  .pipe.is-done .net__labels text.is-top {
-    fill: var(--hi);
-  }
-  /* The winning output node glows once classification is done. */
-  .pipe.is-done .net__nodes[data-layer='3'] circle:first-child {
-    fill: var(--hi);
-    stroke: var(--pipe-strong);
-    filter: drop-shadow(0 0 6px var(--hi-glow));
-  }
-
-  /* Softmax output */
-  .pipe__out {
-    display: grid;
-    gap: 0.3rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .pipe__out li {
-    display: grid;
-    grid-template-columns: minmax(8.5rem, auto) minmax(0, 1fr) 2.6rem;
-    gap: 0.6rem;
-    align-items: center;
-    color: var(--dim);
-  }
-  .pipe__out li.is-top {
-    color: var(--pipe-strong);
-    font-weight: 600;
-  }
-  .pipe__bar {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--track);
-    overflow: hidden;
-  }
-  .pipe__bar span {
-    display: block;
-    width: calc(var(--v, 0) * 100%);
-    height: 100%;
-    border-radius: inherit;
-    background: var(--bar);
-  }
-  .pipe__out li.is-top .pipe__bar span {
-    background: linear-gradient(90deg, #5cc6ff, #a78bfa);
-  }
-  .pipe.is-done .pipe__out li.is-top {
-    color: var(--hi);
-  }
-  .pipe__prob {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .pipe__hint {
-    position: absolute;
-    left: 50%;
-    bottom: -2.4rem;
-    translate: -50% 0;
+  .hero__focus li {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    white-space: nowrap;
-    color: rgb(255 255 255 / 0.6);
-    transition: opacity 0.4s;
+    gap: 0.45rem;
+    animation: rise 0.7s calc(0.85s + var(--i) * 0.07s) var(--ease-out) both;
   }
-  .pipe__hint :global(svg) {
-    width: 14px;
-    height: 14px;
-    animation: bob 1.8s var(--ease-in-out) infinite;
-  }
-  .pipe.is-started .pipe__hint {
-    opacity: 0;
+  .hero__focus li::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 1px;
+    background: var(--accent);
+    opacity: 0.8;
   }
 
-  /* ---- 52 Hz wave */
-  .hero__wave {
+  /* ---- Captions while flying through (desktop) */
+  .hero__steps {
     position: absolute;
-    left: 0;
-    bottom: 3.5rem;
-    width: 100%;
-    height: 90px;
+    left: max(var(--gutter), calc((100% - var(--container)) / 2));
+    bottom: 5.2rem;
+    z-index: 3;
+    display: grid;
+    width: min(26rem, 40vw);
+    margin: 0;
+    padding: 0;
+    list-style: none;
     pointer-events: none;
-    overflow: visible;
-    z-index: -1;
+    opacity: var(--focus);
   }
-  .w {
-    fill: none;
-    stroke-linecap: round;
-    transform-box: view-box;
-    animation: wave-flow linear infinite;
+  .step {
+    grid-area: 1 / 1;
+    align-self: end;
+    display: grid;
+    gap: 0.45rem;
+    opacity: 0;
+    translate: 0 14px;
+    transition:
+      opacity 0.45s,
+      translate 0.6s var(--ease-out);
   }
-  .w1 {
-    stroke: rgb(125 211 252 / 0.55);
-    stroke-width: 1.6;
-    animation-duration: 14s;
+  .step.is-active {
+    opacity: 1;
+    translate: 0 0;
   }
-  .w2 {
-    stroke: rgb(196 181 253 / 0.35);
-    stroke-width: 1.2;
-    animation-duration: 9s;
+  .step__n {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.18em;
+    color: var(--accent);
   }
-  .w3 {
-    stroke: rgb(255 255 255 / 0.18);
-    stroke-width: 1;
-    animation-duration: 22s;
+  .step__t {
+    font-family: var(--font-display);
+    font-size: clamp(1.5rem, 2.4vw, 2.1rem);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    color: var(--ink);
   }
-  @keyframes wave-flow {
-    to {
-      transform: translateX(-720px);
+  .step__d {
+    color: var(--ink-2);
+    font-size: 0.98rem;
+    line-height: 1.7;
+  }
+  @media (max-width: 899px) {
+    .hero__steps {
+      display: none;
     }
   }
 
   .hero__scroll {
     position: absolute;
     left: 50%;
-    bottom: 1.25rem;
+    bottom: 1.4rem;
+    z-index: 3;
     translate: -50% 0;
     display: grid;
     justify-items: center;
-    gap: 0.2rem;
+    gap: 0.25rem;
     font-family: var(--font-mono);
-    font-size: 0.7rem;
-    letter-spacing: 0.18em;
+    font-size: 0.68rem;
+    letter-spacing: 0.16em;
     text-transform: uppercase;
-    color: rgb(255 255 255 / 0.65);
-    animation: rise 0.8s 1.4s var(--ease-out) both;
+    color: var(--ink-3);
+    text-decoration: none;
+    opacity: calc(1 - var(--focus));
+    animation: rise 0.8s 1.6s var(--ease-out) both;
   }
   .hero__scroll :global(svg) {
     width: 16px;
@@ -967,100 +639,41 @@ const tags = dets.map((d) => {
       transform: translateY(5px);
     }
   }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 18px;
+    }
+  }
 
+  /* ---- Phones and tablets: the scene on top, the text below it. */
   @media (max-width: 899px) {
-    .hero__grid {
-      grid-template-columns: 1fr;
-      padding-block: calc(var(--nav-h) + 2rem) 7rem;
+    .hero__stage {
+      align-items: start;
     }
-    .pipe__view {
-      height: auto;
-      width: min(58vw, 300px);
+    /* The scene fills the top half (lib/hero-scene.ts centres it at about 28% of the height). */
+    .hero__content {
+      gap: 0.9rem;
+      padding-block: 50svh 6.5rem;
     }
-    .pipe__hint {
+    .hero__scrim {
+      background:
+        linear-gradient(180deg, transparent 22%, color-mix(in srgb, var(--void) 70%, transparent) 50%, var(--void) 78%),
+        linear-gradient(180deg, transparent 85%, var(--bg) 100%);
+    }
+    .hero__scroll-hint {
+      display: none;
+    }
+    .lbl {
+      font-size: 0.56rem;
+    }
+    .lbl--box {
       display: none;
     }
   }
-  @media (max-width: 480px) {
-    .pipe__row {
-      flex-direction: column;
-      align-items: stretch;
+  @media (prefers-reduced-motion: reduce) {
+    .hero__scroll-hint {
+      display: none;
     }
-    .pipe__view {
-      width: 100%;
-    }
-    .pipe__log,
-    .pipe.has-dets .pipe__log {
-      grid-template-columns: 1fr 1fr;
-      width: auto;
-      margin: 0;
-    }
-    .pipe.has-dets .pipe__log {
-      margin-top: 0.6rem;
-    }
-    .pipe__log li {
-      min-width: 0;
-    }
-    .pipe__out li {
-      grid-template-columns: minmax(6.5rem, auto) minmax(0, 1fr) 2.4rem;
-    }
-  }
-
-  /* ---- Light theme: the same plate, inverted into a pale, misty print with dark ink.
-     The inference panel keeps its dark "device" look in both themes. */
-  :global([data-theme='light']) .hero__bg :global(img) {
-    filter: invert(1) grayscale(0.3) contrast(0.8) brightness(1.08);
-  }
-  :global([data-theme='light']) .hero__shade {
-    background:
-      radial-gradient(120% 80% at 15% 40%, rgb(245 247 251 / 0.55), rgb(245 247 251 / 0.86) 75%),
-      linear-gradient(180deg, rgb(245 247 251 / 0.5) 0%, transparent 30%, rgb(245 247 251 / 0.6) 85%, var(--bg) 100%);
-  }
-  :global([data-theme='light']) .hero__eyebrow {
-    border-color: rgb(12 18 34 / 0.14);
-    background: rgb(255 255 255 / 0.55);
-  }
-  :global([data-theme='light']) .rot {
-    background-image: linear-gradient(90deg, #0a74c2, #6d4dff 60%, #b0399f);
-  }
-  :global([data-theme='light']) .hero__taglines {
-    color: rgb(12 18 34 / 0.74);
-  }
-  :global([data-theme='light']) .hero :global(.btn--glass) {
-    --btn-bg: rgb(255 255 255 / 0.6);
-    --btn-fg: var(--text);
-    border-color: rgb(12 18 34 / 0.14);
-  }
-  :global([data-theme='light']) .pipe {
-    --line: rgb(48 40 30 / 0.12);
-    --dim: rgb(48 40 30 / 0.58);
-    --pipe-bg: rgb(243 240 235 / 0.86);
-    --pipe-ink: rgb(36 30 22 / 0.86);
-    --pipe-strong: #1d1913;
-    --pipe-shadow: 0 30px 70px -32px rgb(60 48 32 / 0.35);
-    --edge: rgb(48 40 30 / 0.1);
-    --edge-on: rgb(10 116 194 / 0.45);
-    --node: #f6f3ee;
-    --node-stroke: rgb(48 40 30 / 0.28);
-    --node-on: #0a74c2;
-    --node-on-stroke: #8cc8ee;
-    --label: rgb(48 40 30 / 0.55);
-    --hi: #0a74c2;
-    --hi-glow: rgb(10 116 194 / 0.6);
-    --track: rgb(48 40 30 / 0.08);
-    --bar: rgb(48 40 30 / 0.28);
-  }
-  :global([data-theme='light']) .pipe__hint,
-  :global([data-theme='light']) .hero__scroll {
-    color: rgb(12 18 34 / 0.6);
-  }
-  :global([data-theme='light']) .w1 {
-    stroke: rgb(10 116 194 / 0.5);
-  }
-  :global([data-theme='light']) .w2 {
-    stroke: rgb(109 77 255 / 0.3);
-  }
-  :global([data-theme='light']) .w3 {
-    stroke: rgb(12 18 34 / 0.16);
   }
 </style>
