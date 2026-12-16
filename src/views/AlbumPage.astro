@@ -7,7 +7,7 @@ import { localeMeta, localePath, ui, type Locale } from '@/i18n/ui';
 import { personalUi } from '@/i18n/personal';
 import { asset } from '@/lib/assets';
 import { seoUi } from '@/i18n/seo';
-import { abs, graph, personalTrail, personRef, webPage } from '@/lib/seo';
+import { abs, graph, pageUrl, personalTrail, personRef, webPage } from '@/lib/seo';
 
 interface Props {
   lang: Locale;
@@ -46,6 +46,9 @@ const s = seoUi[lang].album;
 const cameras = [...new Set(data.photos.map((ph) => ph.exif?.camera).filter(Boolean))].join(', ');
 const seoTitle = s.title(title);
 const description = s.description(title, data.photos.length, cameras);
+// Google Images "Licensable": the rights note at the foot of this page, and the contact form.
+const licenseUrl = `${pageUrl(lang, path)}#license`;
+const acquireUrl = `${pageUrl(lang, '/')}#contact`;
 const jsonLd = graph(
   webPage(lang, path, 'ImageGallery', seoTitle, description, {
     image: photos.map((ph) => ({
@@ -59,6 +62,8 @@ const jsonLd = graph(
       creator: personRef,
       creditText: 'Chi-Mao (Jonathan) Fan',
       copyrightNotice: '© Chi-Mao (Jonathan) Fan',
+      license: licenseUrl,
+      acquireLicensePage: acquireUrl,
     })),
   }),
   personalTrail(lang, [p.chapters.gallery.name, '/personal/gallery/'], [title, path]),
@@ -114,6 +119,10 @@ const jsonLd = graph(
           ))
         }
       </ul>
+
+      <p class="rights" id="license">
+        {t.gallery.rights}<a href={`${localePath(lang, '/')}#contact`}>{t.gallery.rightsLink}</a>{lang === 'en' ? '.' : '。'}
+      </p>
 
       {
         others.length > 0 && (
@@ -316,6 +325,18 @@ const jsonLd = graph(
     }
   }
 
+  .rights {
+    margin-top: 2.5rem;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--muted);
+    opacity: 0.8;
+  }
+  .rights a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
   .others {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

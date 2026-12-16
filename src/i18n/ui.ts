@@ -134,6 +134,8 @@ const en = {
     back: 'Back to home',
     allAlbums: 'All albums',
     map: 'Open in Maps',
+    rights: 'All photos © Chi-Mao (Jonathan) Fan, all rights reserved. To use one, ',
+    rightsLink: 'get in touch',
   },
   contact: {
     intro: "Have a question, an idea, or just want to say hi? I'd love to hear from you.",
@@ -265,6 +267,8 @@ const zhTw: UI = {
     back: '回到首頁',
     allAlbums: '所有相簿',
     map: '在地圖中開啟',
+    rights: '所有照片 © Chi-Mao (Jonathan) Fan，保留所有權利。如需使用，請',
+    rightsLink: '與我聯絡',
   },
   contact: {
     intro: '有任何問題、想法，或只是想打聲招呼？都歡迎和我聯絡。',
@@ -394,6 +398,8 @@ const zhCn: UI = {
     back: '返回首页',
     allAlbums: '所有相册',
     map: '在地图中打开',
+    rights: '所有照片 © Chi-Mao (Jonathan) Fan，保留所有权利。如需使用，请',
+    rightsLink: '与我联系',
   },
   contact: {
     intro: '有任何问题、想法，或者只是想打个招呼？欢迎随时联系我。',
@@ -523,6 +529,8 @@ const ja: UI = {
     back: 'ホームに戻る',
     allAlbums: 'すべてのアルバム',
     map: 'マップで開く',
+    rights: 'すべての写真 © Chi-Mao (Jonathan) Fan。無断転載を禁じます。ご利用の際は',
+    rightsLink: 'ご連絡ください',
   },
   contact: {
     intro: 'ご質問やアイデア、ちょっとしたご挨拶でもお気軽にどうぞ。',
