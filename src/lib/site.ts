@@ -7,6 +7,8 @@ export const site = {
   /** Set to null to hide the phone number from the contact section. */
   phone: { display: '+886 928-433-306', tel: '+886928433306' } as { display: string; tel: string } | null,
   resume: 'https://docs.google.com/document/d/1rQnYy0fVLKwTKavmCO8O08QqTdxHMhxSA55jsjFN0n4/edit?usp=sharing',
+  // Google Docs export link: the browser downloads the résumé as a PDF instead of opening the editor.
+  resumePdf: 'https://docs.google.com/document/d/1rQnYy0fVLKwTKavmCO8O08QqTdxHMhxSA55jsjFN0n4/export?format=pdf',
   github: 'https://github.com/FanChiMao',
   linkedin: { url: 'https://www.linkedin.com/in/chi-mao-fan/', handle: 'chi-mao-fan' },
   socials: [
