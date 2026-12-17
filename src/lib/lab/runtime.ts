@@ -13,6 +13,11 @@ const CACHE = 'ailab-models-v1';
 import type { BackendChoice } from './protocol';
 
 export type Ep = 'webgpu' | 'wasm';
+/**
+ * The discrete GPU when there is one: more memory, and faster. Browsers that let a page choose (dual-GPU
+ * Macs) honour it; on Windows the system's per-app setting decides and this changes nothing.
+ */
+export const GPU_PREFERENCE = { powerPreference: 'high-performance' } as const;
 export type ModelFiles = { fp16: string; w16: string };
 
 let ort: any;
@@ -24,6 +29,7 @@ export async function getOrt() {
     ort.env.wasm.wasmPaths = ORT_BASE;
     ort.env.wasm.numThreads = 1; // No cross-origin isolation on GitHub Pages, so no threads.
     ort.env.logLevel = 'error';
+    ort.env.webgpu.powerPreference = GPU_PREFERENCE.powerPreference; // the same adapter pickBackend looked at
   }
   return ort;
 }
@@ -32,7 +38,7 @@ export async function pickBackend(choice?: BackendChoice): Promise<{ ep: Ep; f16
   if (choice?.cpu) return { ep: 'wasm', f16: false };
   try {
     const gpu = (navigator as any).gpu;
-    const adapter = gpu && (await gpu.requestAdapter());
+    const adapter = gpu && (await gpu.requestAdapter(GPU_PREFERENCE));
     if (adapter) return { ep: 'webgpu', f16: !choice?.noF16 && adapter.features.has('shader-f16') };
   } catch {
     // No usable GPU: the CPU path below.

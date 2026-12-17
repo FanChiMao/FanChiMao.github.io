@@ -6,6 +6,7 @@
  */
 import { getImage, Image } from 'astro:assets';
 import { Icon } from 'astro-icon/components';
+import DeviceNeed from '@/components/lab/DeviceNeed.astro';
 import Base from '@/layouts/Base.astro';
 import Nav from '@/components/Nav.astro';
 import Footer from '@/components/Footer.astro';
@@ -167,14 +168,15 @@ const trackSamples = [
   { kind: 'video' as const, url: '/lab/vehicles.mp4', thumb: await thumbOf('lab/track-vehicles.jpg'), caption: t.track.sampleVideo },
 ];
 // The team's detectors, any one at a time (the competition entry fused all of them). `mb`: the fp16 download.
+// YOLOv9-c's export fixed its anchors for 640 x 384 (5040 of them): it takes that size and no other.
 const detectors = [
-  { id: 'yolov9c', name: 'YOLOv9-c', tag: 'contest', file: 'aicup2024-car-yolov9c-v1', score: 0.25, mb: 54 },
-  { id: 'yolov8x', name: 'YOLOv8-x', tag: 'extra', file: 'aicup2024-car-yolov8x-finetune-v1', score: 0.5, mb: 130 },
-  { id: 'world', name: 'YOLO-World v2', tag: 'zeroShot', file: 'aicup2024-car-yolov8x-world-v1', score: 0.5, mb: 139 },
+  { id: 'yolov9c', name: 'YOLOv9-c', file: 'aicup2024-car-yolov9c-v1', score: 0.25, mb: 54, input: { w: 640, h: 384 } },
+  { id: 'yolov8x', name: 'YOLOv8-x', file: 'aicup2024-car-yolov8x-finetune-v1', score: 0.5, mb: 130 },
+  { id: 'world', name: 'YOLO-World v2', file: 'aicup2024-car-yolov8x-world-v1', score: 0.5, mb: 139 },
 ] as const;
 const trackConfig = {
   detectors: Object.fromEntries(
-    detectors.map((d) => [d.id, { fp16: `${MODELS}${d.file}-fp16.onnx`, w16: `${MODELS}${d.file}-w16.onnx`, score: d.score }]),
+    detectors.map((d) => [d.id, { fp16: `${MODELS}${d.file}-fp16.onnx`, w16: `${MODELS}${d.file}-w16.onnx`, score: d.score, ...('input' in d && { input: d.input }) }]),
   ),
   reid: { fp16: `${MODELS}aicup2024-car-osnet-v1-fp16.onnx`, w16: `${MODELS}aicup2024-car-osnet-v1-w16.onnx` },
   samples: trackSamples.map(({ caption: _, thumb: __, ...s }) => s),
@@ -228,7 +230,11 @@ const config = Object.fromEntries(
       suffix: r.suffix,
       ...t.runs[r.key],
       models: Object.fromEntries(
-        r.models.map((m) => [m.id, { mul: m.mul, tile: m.tile, fp16: `${MODELS}${m.file}-fp16.onnx`, w16: `${MODELS}${m.file}-w16.onnx` }]),
+        r.models.map((m) => [
+          m.id,
+          // `arch`: which measured memory profile it has (lib/lab/requirements.ts); the thesis SRMNet is its own.
+          { mul: m.mul, tile: m.tile, name: m.name, arch: m.file.startsWith('srmnet-thesis') ? 'thesis' : m.file.split('-')[0], fp16: `${MODELS}${m.file}-fp16.onnx`, w16: `${MODELS}${m.file}-w16.onnx` },
+        ]),
       ),
     },
   ]),
@@ -309,20 +315,38 @@ const jsonLd = {
       <p class="lab__kicker">{t.kicker}</p>
       <h1 class="lab__title">{t.title}</h1>
       <p class="lab__lead">{t.lead}</p>
-      <ul class="lab__chips">
-        <li><Icon name="lucide:cpu" />{t.chips.local}</li>
-        <li><Icon name="lucide:lock" />{t.chips.private}</li>
-        <li>
-          <a href="https://github.com/FanChiMao" target="_blank" rel="noopener"><Icon name="mdi:github" />{t.chips.open}</a>
-        </li>
-        <li class="lab__how">
-          <button type="button" class="lab__how-btn" aria-describedby="lab-how"><Icon name="lucide:info" />{t.how.summary}</button>
-          <div class="lab__how-tip" id="lab-how" role="tooltip">
-            <ul>{t.how.items.map((item) => <li>{item}</li>)}</ul>
+      <!-- The chips and the device line share a row when it is wide enough. -->
+      <div class="lab__meta">
+        <ul class="lab__chips">
+          <li><Icon name="lucide:cpu" />{t.chips.local}</li>
+          <li><Icon name="lucide:lock" />{t.chips.private}</li>
+          <li>
+            <a href="https://github.com/FanChiMao" target="_blank" rel="noopener"><Icon name="mdi:github" />{t.chips.open}</a>
+          </li>
+          <li>
+            <a href={localePath(lang, '/articles/webgpu-inference/')}><Icon name="lucide:book-open" />{t.how.summary}</a>
+          </li>
+        </ul>
+        <!-- On phones the note and the device line share one card (the note already says it is a phone). -->
+        <div class="lab__notice">
+          <p class="lab__mobile" data-mobile-note hidden><Icon name="lucide:monitor-smartphone" />{t.mobileNote}</p>
+          <!-- Filled in by the page script from what the browser reports (lib/lab/device.ts). -->
+          <div class="lab__device" data-device hidden>
+            <strong class="lab__device-label"><Icon name="lucide:monitor-smartphone" />{t.device.label}</strong>
+            <span data-device-type></span>
+            <span class="lab__how">
+              <button type="button" class="lab__how-btn" aria-describedby="lab-device"><span data-device-gpu></span><Icon name="lucide:info" /></button>
+              <span class="lab__how-tip" id="lab-device" role="tooltip">
+                <ul>
+                  <li data-device-run></li>
+                  <li data-device-ram></li>
+                  <li data-device-switch hidden>{t.device.switchHint}</li>
+                </ul>
+              </span>
+            </span>
           </div>
-        </li>
-      </ul>
-      <p class="lab__mobile" data-mobile-note hidden><Icon name="lucide:monitor-smartphone" />{t.mobileNote}</p>
+        </div>
+      </div>
     </header>
 
     <!--
@@ -395,7 +419,7 @@ const jsonLd = {
       {runs.map((r) => <span class="lab__anchor" id={r.key} />)}
       <span class="lab__anchor" id="track" />
       <span class="lab__anchor" id="music" />
-      <div class="work" data-lab data-config={JSON.stringify(config)} data-i18n={JSON.stringify(t.status)}>
+      <div class="work" data-lab data-config={JSON.stringify(config)} data-i18n={JSON.stringify(t.status)} data-device-i18n={JSON.stringify(t.device)}>
         {
           runs.map((r, i) => (
             <header class="work__head" data-for={r.key} hidden={i !== 0}>
@@ -517,6 +541,7 @@ const jsonLd = {
                 }
               </div>
             </fieldset>
+            <DeviceNeed scope="restore" tipsLabel={t.device.tipsLabel} />
             <div class="work__actions">
               <button class="btn btn--primary" type="button" data-run disabled>
                 {runs.map((r, i) => (
@@ -573,7 +598,6 @@ const jsonLd = {
                     <label class="pick">
                       <input type="radio" name="track-det" value={d.id} checked={i === 0} data-track-det />
                       <span class="pick__name">{d.name}</span>
-                      <span class="pick__tag">{t.track.detTags[d.tag]}</span>
                       <span class="pick__stars">{d.mb} MB</span>
                     </label>
                   ))}
@@ -615,6 +639,7 @@ const jsonLd = {
                 }
               </div>
             </fieldset>
+            <DeviceNeed scope="track" tipsLabel={t.device.tipsLabel} />
             <div class="work__actions">
               <button class="btn btn--primary" type="button" data-track-run disabled>
                 <Icon name="lucide:scan-search" />
@@ -695,6 +720,7 @@ const jsonLd = {
               </div>
               <p class="music__credit">{t.music.credit}</p>
             </div>
+            <DeviceNeed scope="music" tipsLabel={t.device.tipsLabel} />
             <div class="work__actions">
               <button class="btn btn--primary" type="button" data-music-run disabled>
                 <Icon name="lucide:audio-lines" />
@@ -795,6 +821,9 @@ const jsonLd = {
   import { setupTrack, type TrackConfig } from '@/lib/lab/track-ui';
   import { setupMusic, type MusicConfig } from '@/lib/lab/music-ui';
   import { begin, end, isMobile, mode, recover } from '@/lib/lab/guard';
+  import { detect, type Device } from '@/lib/lab/device';
+  import { GPU_PREFERENCE } from '@/lib/lab/runtime';
+  import { formatMB, judge, musicNeed, pathFor, restoreNeed, runSize, trackNeed, WASM_LIMIT_MB, type Need, type Verdict } from '@/lib/lab/requirements';
   import { hit, showCounts } from '@/lib/hits';
 
   // Runs per tool and model (lib/hits), again after a language switch rewrites their text.
@@ -809,7 +838,7 @@ const jsonLd = {
     if (note) note.hidden = !isMobile();
   });
 
-  type ModelConfig = { mul: number; fp16: string; w16: string; tile?: number };
+  type ModelConfig = { mul: number; fp16: string; w16: string; tile?: number; name: string; arch: string };
   type ToolConfig = { suffix: string; run: string; after: string; running: string; models: Record<string, ModelConfig> };
 
   // The showcase: every card sits in the same place and CSS turns it by `data-pos`, its distance
@@ -1051,12 +1080,15 @@ const jsonLd = {
       if (fraction !== null) progress.style.setProperty('--p', String(fraction));
     };
 
+    /** Per tool family: this device cannot run the chosen model, so its run button stays off. */
+    const gate = { restore: false, track: false, music: false };
+
     let backend = '';
     // Only the slow path is worth a word: on the processor a run takes much longer.
     const backendNote = () => (mode('restore').cpu ? msg('crashedCpu') : backend === 'wasm' ? msg('cpu') : '');
     (async () => {
       try {
-        const adapter = await (navigator as any).gpu?.requestAdapter();
+        const adapter = await (navigator as any).gpu?.requestAdapter(GPU_PREFERENCE);
         backend = adapter ? 'webgpu' : 'wasm';
       } catch {
         backend = 'wasm';
@@ -1080,6 +1112,7 @@ const jsonLd = {
       if (busy) return;
       save.hidden = true;
       runLabel.textContent = config[tool].run;
+      checkRestore();
       if (!image) {
         runBtn.disabled = true;
         setState('empty');
@@ -1090,7 +1123,7 @@ const jsonLd = {
       previewCv.height = Math.max(1, Math.round(image.naturalHeight * s));
       previewCv.getContext('2d')!.drawImage(image, 0, 0, previewCv.width, previewCv.height);
       stage.style.setProperty('--ratio', String(previewCv.width / previewCv.height));
-      runBtn.disabled = false;
+      runBtn.disabled = gate.restore;
       setState('ready');
     };
     // Nothing changes while a model runs: the result must belong to the photo on the stage.
@@ -1151,7 +1184,7 @@ const jsonLd = {
     const drop = $<HTMLElement>('[data-drop]');
     const setBusy = (on: boolean) => {
       busy = on;
-      runBtn.disabled = on;
+      runBtn.disabled = on || gate.restore;
       tabs.forEach((b) => (b.disabled = on));
       modelPicks.forEach((r) => (r.disabled = on));
       samples.forEach((b) => (b.disabled = on));
@@ -1168,6 +1201,7 @@ const jsonLd = {
       ? setupTrack(trackRoot, JSON.parse(trackRoot.dataset.trackConfig!) as TrackConfig, {
           signal,
           localModels: local && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(local) ? local : null,
+          blocked: () => gate.track,
           onBusy: (on) => {
             busy = on;
             tabs.forEach((b) => (b.disabled = on));
@@ -1181,6 +1215,7 @@ const jsonLd = {
       ? setupMusic(musicRoot, JSON.parse(musicRoot.dataset.musicConfig!) as MusicConfig, {
           signal,
           localModels: local && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(local) ? local : null,
+          blocked: () => gate.music,
           onBusy: (on) => {
             busy = on;
             tabs.forEach((b) => (b.disabled = on));
@@ -1188,6 +1223,128 @@ const jsonLd = {
           },
         })
       : null;
+
+    // ---- Can this device run it? What the browser reports (lib/lab/device.ts) against what the
+    // chosen model was measured to need (lib/lab/requirements.ts). Only a sure shortfall turns the
+    // run button off; when the browser reports no memory, or a capped figure, it only warns.
+    let device: Device | null = null;
+    type DeviceText = Record<string, string> & {
+      kinds: Record<string, string>;
+      titles: Record<Verdict['level'] | 'tightPhone', string>;
+      details: Record<string, string>;
+    };
+    const dt = JSON.parse(root.dataset.deviceI18n!) as DeviceText;
+    const fillIn = (text: string, vars: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+    /** ok and unknown are as good as each other: neither is a reason to change anything. */
+    const rank = { ok: 0, unknown: 0, tight: 1, blocked: 2 } as const;
+    const better = (a: Verdict, b: Verdict) => rank[a.level] < rank[b.level];
+    const needText = (n: Need) =>
+      fillIn(n.wasm ? dt.needWasm : n.gpu && device?.gpuKind === 'discrete' ? dt.needGpu : dt.need, { ram: formatMB(n.ram), gpu: formatMB(n.gpu) });
+    /** The card above the run button (components/lab/DeviceNeed.astro). */
+    const showNeed = (scope: keyof typeof gate, v: Verdict, tips: string[]) => {
+      const card = root.querySelector<HTMLElement>(`[data-need="${scope}"]`);
+      if (!card) return;
+      const part = <T extends HTMLElement>(name: string) => card.querySelector<T>(`[data-need-${name}]`)!;
+      const phone = v.level === 'tight' && v.budget === null;
+      part('title').textContent = dt.titles[phone ? 'tightPhone' : v.level];
+      // The amount against what there is: WebAssembly's 4 GB when that is the limit, else the tab's share of RAM.
+      const wasm = v.reason === 'wasm';
+      const used = wasm ? v.need.wasm : v.need.ram;
+      const cap = wasm ? WASM_LIMIT_MB : v.budget;
+      part('amount').textContent = cap ? `${formatMB(used)} / ${wasm ? '4 GB' : formatMB(cap)}` : formatMB(used);
+      const meter = part('meter');
+      meter.hidden = !cap;
+      if (cap) meter.style.setProperty('--fill', String(Math.min(1, used / cap)));
+      const why = v.level === 'ok' ? '' : wasm ? dt.details.blockedWasm : dt.details[phone ? 'tightPhone' : v.level];
+      // Past WebAssembly's limit the amount above already says it (its memory, not the whole tab's): only the reason here.
+      const what = wasm ? '' : needText(v.need);
+      const detail = [what, fillIn(why, { budget: v.budget ? formatMB(v.budget) : '' })].filter(Boolean).join(' · ');
+      part('detail').textContent = detail;
+      // When it fits, the amount says enough: the card stays one line high and the detail waits on hover.
+      part('detail').hidden = v.level === 'ok';
+      card.title = v.level === 'ok' ? detail : '';
+      const shown = rank[v.level] ? tips : [];
+      part('tips').hidden = !shown.length;
+      part('tip-list').replaceChildren(...shown.map((tip) => Object.assign(document.createElement('li'), { textContent: tip })));
+      card.dataset.level = v.level;
+      card.hidden = false;
+    };
+    /** The advice when it is too much: no WebGPU, or a phone, and nothing lighter on offer. */
+    const generalTips = (v: Verdict, tips: string[]) => {
+      if (!device!.webgpu && v.reason === 'wasm') tips.push(dt.tipWebgpu);
+      if (device!.mobile && !tips.length) tips.push(dt.tipComputer);
+      return tips;
+    };
+
+    const sizesPx = [...root.querySelectorAll<HTMLInputElement>('[data-size]')].map((r) => Number(r.value)).sort((a, b) => a - b);
+    /** A restoration model at a size: the photo's own shape once there is one, a 4:3 photo before. */
+    const restoreVerdict = (id: string, px: number) => {
+      const m = config[tool].models[id];
+      const lighter = mode('restore');
+      const tile = m.tile ?? lighter.tile;
+      const { w, h } = image ? runSize(image.naturalWidth, image.naturalHeight, px, m.mul, tile) : runSize(4000, 3000, px, m.mul, tile);
+      return judge(restoreNeed(m.arch, w, h, tile, pathFor(device!, lighter), device!), device!);
+    };
+    const checkRestore = () => {
+      const id = modelOf[tool];
+      if (!device || !config[tool]?.models[id]) return void (gate.restore = false);
+      const px = chosenSize();
+      const v = restoreVerdict(id, px);
+      const tips: string[] = [];
+      if (rank[v.level]) {
+        const smaller = sizesPx.filter((p) => p < px).reverse().find((p) => better(restoreVerdict(id, p), v));
+        if (smaller) tips.push(fillIn(dt.tipSize, { px: smaller }));
+        const other = Object.keys(config[tool].models).find((o) => o !== id && better(restoreVerdict(o, px), v));
+        if (other) tips.push(fillIn(dt.tipModel, { name: config[tool].models[other].name }));
+      }
+      gate.restore = v.level === 'blocked';
+      showNeed('restore', v, generalTips(v, tips));
+      if (!busy) runBtn.disabled = !image || gate.restore;
+    };
+    const checkTrack = () => {
+      if (!device || !trackRoot) return;
+      const picks = [...trackRoot.querySelectorAll<HTMLInputElement>('[data-track-det]')];
+      const path = pathFor(device, mode('track'));
+      const verdict = (id: string) => judge(trackNeed(id, path, device!), device!);
+      const v = verdict(picks.find((r) => r.checked)?.value ?? picks[0].value);
+      const tips: string[] = [];
+      const lighter = rank[v.level] ? picks.find((r) => !r.checked && better(verdict(r.value), v)) : undefined;
+      if (lighter) tips.push(fillIn(dt.tipModel, { name: lighter.closest('.pick')?.querySelector('.pick__name')?.textContent ?? lighter.value }));
+      gate.track = v.level === 'blocked';
+      showNeed('track', v, generalTips(v, tips));
+      trackPanel?.gate();
+    };
+    const checkMusic = () => {
+      if (!device || !musicRoot) return;
+      const cfg = JSON.parse(musicRoot.dataset.musicConfig!) as MusicConfig;
+      const v = judge(musicNeed(device.mobile ? cfg.maxSecondsMobile : cfg.maxSeconds, device), device);
+      gate.music = v.level === 'blocked';
+      // Always on the processor: WebGPU would not help, only another device would.
+      showNeed('music', v, device.mobile ? [dt.tipComputer] : []);
+      musicPanel?.gate();
+    };
+    const checkAll = () => {
+      checkRestore();
+      checkTrack();
+      checkMusic();
+    };
+    /** The line under the header: device type, GPU (discrete or integrated), how models run, memory. */
+    const showDevice = (d: Device) => {
+      const bar = document.querySelector<HTMLElement>('[data-device]');
+      if (!bar) return;
+      const set = (sel: string, text: string) => (bar.querySelector<HTMLElement>(sel)!.textContent = text);
+      set('[data-device-type]', d.mobile ? dt.phone : dt.computer);
+      // "Integrated GPU (Intel UHD Graphics)"; the rest waits in the tooltip.
+      set('[data-device-gpu]', d.gpuName ? fillIn(dt.gpu, { kind: dt.kinds[d.gpuKind], name: d.gpuName }) : d.webgpu ? dt.kinds[d.gpuKind] : dt.noGpu);
+      // On Windows the browser uses the GPU the system assigns it, whatever the page asks for: say where to change that.
+      const windows = /Windows/.test(navigator.userAgent);
+      bar.querySelector<HTMLElement>('[data-device-switch]')!.hidden = !(windows && !d.mobile && d.gpuKind !== 'discrete');
+      const lighter = mode('restore');
+      set('[data-device-run]', d.webgpu && !lighter.cpu ? (d.f16 && !lighter.noF16 ? dt.webgpuF16 : dt.webgpu) : dt.cpu);
+      set('[data-device-ram]', d.ramGB ? fillIn(dt.ram, { n: d.ramGB }) : dt.ramUnknown);
+      bar.dataset.kind = d.gpuKind;
+      bar.hidden = false;
+    };
 
     // ---- Counting runs of the video and music panels (lib/hits): each says when a run starts
     // ('track:run', 'music:run' with its step) and when it succeeds; whatever ends otherwise failed.
@@ -1247,6 +1404,7 @@ const jsonLd = {
       stage.style.removeProperty('--ratio');
       setState('empty');
       say('');
+      checkAll();
       // The showcase turns to this tool's card.
       document.dispatchEvent(new CustomEvent('ailab:tool', { detail: key }));
     };
@@ -1308,7 +1466,7 @@ const jsonLd = {
     /** The run being counted (lib/hits): 'lab:<tool>/<model>' and when it started. */
     let counted = { target: '', t0: 0 };
     const start = () => {
-      if (!image || busy) return;
+      if (!image || busy || gate.restore) return;
       setBusy(true);
       counted = { target: `lab:${tool}/${modelOf[tool]}`, t0: performance.now() };
       hit(counted.target, 'run');
@@ -1468,7 +1626,24 @@ const jsonLd = {
       { signal },
     );
     document.dispatchEvent(new CustomEvent('ailab:tool', { detail: tool }));
-    root.querySelectorAll<HTMLInputElement>('[data-size]').forEach((r) => r.addEventListener('change', remember, { signal }));
+    root.querySelectorAll<HTMLInputElement>('[data-size]').forEach((r) =>
+      r.addEventListener(
+        'change',
+        () => {
+          remember();
+          checkRestore();
+        },
+        { signal },
+      ),
+    );
+    trackRoot?.querySelectorAll('[data-track-det]').forEach((r) => r.addEventListener('change', checkTrack, { signal }));
+    // What the browser says about this device, then whether it can run each tool's chosen model.
+    void detect().then((d) => {
+      if (signal.aborted) return;
+      device = d;
+      showDevice(d);
+      checkAll();
+    });
     document.querySelectorAll<HTMLAnchorElement>('[data-open]').forEach((a) =>
       a.addEventListener(
         'click',
@@ -1609,9 +1784,6 @@ const jsonLd = {
     line-height: 1.6;
     list-style: disc;
   }
-  .lab__chips .lab__how-tip li {
-    display: list-item;
-  }
   /* On a phone the chip can wrap to the middle of a row, so the notes hang from the row's left edge instead. */
   @media (max-width: 600px) {
     .lab__chips {
@@ -1669,6 +1841,98 @@ const jsonLd = {
     height: 18px;
     margin-top: 0.1rem;
     color: var(--accent);
+  }
+  .lab__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1.25rem;
+    margin: 1rem 0 0;
+  }
+  .lab__meta > .lab__chips,
+  .lab__meta .lab__device {
+    margin: 0;
+  }
+  /* The phone card takes a row of its own. */
+  .lab__notice:has(> .lab__mobile:not([hidden])) {
+    flex-basis: 100%;
+  }
+  /* Phones: the "use a computer" note and the device line become one card. */
+  .lab__notice:has(> .lab__mobile:not([hidden])) {
+    margin: 0;
+    padding: 0.65rem 0.85rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+  }
+  .lab__notice:has(> .lab__mobile:not([hidden])) > .lab__mobile {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .lab__notice:has(> .lab__mobile:not([hidden])) > .lab__device {
+    position: relative;
+    margin: 0.55rem 0 0;
+    padding: 0.55rem 0 0 calc(18px + 0.5rem); /* under the note's text, past its icon */
+    border-top: 1px dashed color-mix(in srgb, var(--accent) 30%, var(--border));
+  }
+  .lab__notice:has(> .lab__mobile:not([hidden])) [data-device-type],
+  .lab__notice:has(> .lab__mobile:not([hidden])) .lab__device-label :global(svg) {
+    display: none;
+  }
+  .lab__notice:has(> .lab__mobile:not([hidden])) .lab__device > .lab__how::before {
+    content: none;
+  }
+  /* The tooltip hangs from the card's left edge, so it stays on a narrow screen. */
+  .lab__notice:has(> .lab__mobile:not([hidden])) .lab__device .lab__how {
+    position: static;
+  }
+  /* The device line: what the browser reports, one item after another with a dot between. */
+  .lab__device {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0;
+    margin: 0.85rem 0 0;
+    color: var(--text-2);
+    font-size: 0.86rem; /* as the chips beside it */
+    line-height: 1.5;
+  }
+  .lab__device[hidden] {
+    display: none;
+  }
+  .lab__device > span:not(:empty) + span:not(:empty)::before {
+    content: '·';
+    margin: 0 0.55rem;
+    opacity: 0.6;
+  }
+  .lab__device-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-right: 0.7rem;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .lab__device-label :global(svg) {
+    width: 16px;
+    height: 16px;
+    color: var(--accent);
+  }
+  .lab__device .lab__how-btn {
+    color: var(--text);
+  }
+  .lab__device .lab__how-btn :global(svg) {
+    width: 14px;
+    height: 14px;
+    opacity: 0.7;
+  }
+  .lab__device .lab__how-tip {
+    width: min(26rem, calc(100vw - 2rem));
+  }
+  .lab__device .lab__how-tip li[hidden] {
+    display: none;
   }
 
   /* ---- Showcase: a 3D stage. Every card sits in the same grid cell and is turned by its data-pos,
@@ -2108,7 +2372,7 @@ const jsonLd = {
   }
   .work__panel {
     display: grid;
-    gap: 1.25rem;
+    gap: 1rem;
   }
   .field {
     min-width: 0;
@@ -2172,6 +2436,30 @@ const jsonLd = {
   .drop__hint {
     font-size: 0.84rem;
     color: var(--muted);
+  }
+  /* Desktop: icon on the left, the two lines beside it, at half the height of a stacked drop zone. */
+  @media (min-width: 861px) {
+    .drop {
+      grid-template-columns: auto 1fr;
+      place-items: center start;
+      column-gap: 0.8rem;
+      row-gap: 0.05rem;
+      min-height: 0;
+      padding: 0.8rem 1rem;
+      text-align: left;
+    }
+    .drop :global(svg) {
+      grid-row: 1 / 3;
+      width: 24px;
+      height: 24px;
+      margin: 0;
+    }
+    .drop__pick {
+      align-self: end;
+    }
+    .drop__hint {
+      align-self: start;
+    }
   }
 
   .samples {
@@ -2372,7 +2660,11 @@ const jsonLd = {
     display: flex;
     gap: 0.5rem;
   }
-  .work__actions [data-run] {
+  /* Every tool's main button fills the row; a second one (save, sheet music) keeps its own size. */
+  .work__actions [data-run],
+  .work__actions [data-track-run],
+  .work__actions [data-track-stop],
+  .work__actions [data-music-run] {
     flex: 1;
     justify-content: center;
     min-height: 44px;
@@ -2396,6 +2688,22 @@ const jsonLd = {
     display: grid;
     gap: 0.65rem;
     min-width: 0;
+  }
+  /* Desktop: the right column is a canvas as tall as the controls beside it, with the photo
+     centred in it, so both columns end on one line whatever the photo's shape. */
+  @media (min-width: 861px) {
+    .work__body {
+      align-items: stretch;
+    }
+    .work__view {
+      align-content: center;
+      padding: clamp(0.75rem, 1.5vw, 1.25rem);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background:
+        radial-gradient(color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 1px) 0 0 / 18px 18px,
+        color-mix(in srgb, var(--bg-elev, var(--bg)) 70%, transparent);
+    }
   }
   .stage {
     position: relative;

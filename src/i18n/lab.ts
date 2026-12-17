@@ -66,9 +66,8 @@ interface LabUi {
     drop: string;
     sample: string;
     sampleVideo: string;
-    /** The detector picker: label and what each model learned from. */
+    /** The detector picker's label. */
     detector: string;
-    detTags: { contest: string; extra: string; zeroShot: string };
     rate: string;
     /** Frames sampled per second of video; {n} is the number. */
     fps: string;
@@ -114,7 +113,6 @@ interface LabUi {
     pause: string;
     notAudio: string;
     limit: string;
-    separated: string;
     notes: string;
     noNotes: string;
     save: string;
@@ -153,8 +151,40 @@ interface LabUi {
   chips: { local: string; private: string; open: string };
   /** Shown on phones and tablets only. */
   mobileNote: string;
-  /** The "how it works" note for technical readers under the header. */
-  how: { summary: string; items: string[] };
+  /**
+   * The reader's device as the browser describes it, and whether it can run the chosen model.
+   * `{need}` is the requirement sentence; `{budget}`, `{ram}`, `{gpu}`, `{px}`, `{name}`, `{n}` are filled in by the page.
+   */
+  device: {
+    label: string;
+    phone: string;
+    computer: string;
+    kinds: { discrete: string; integrated: string; software: string; unknown: string };
+    /** The GPU line: `{kind}` and `{name}`. */
+    gpu: string;
+    /** In the tooltip, on Windows without a discrete GPU in use: how to give the browser the other GPU. */
+    switchHint: string;
+    noGpu: string;
+    webgpu: string;
+    webgpuF16: string;
+    cpu: string;
+    ram: string;
+    ramUnknown: string;
+    need: string;
+    needGpu: string;
+    needWasm: string;
+    /** The card's headline per verdict (tightPhone: a phone that reports no memory). */
+    titles: { ok: string; tight: string; tightPhone: string; blocked: string; unknown: string };
+    /** Why, under the headline. */
+    details: { tight: string; tightPhone: string; blocked: string; blockedWasm: string; unknown: string };
+    tipsLabel: string;
+    tipSize: string;
+    tipModel: string;
+    tipWebgpu: string;
+    tipComputer: string;
+  };
+  /** The "how it works" link under the header, to the article on how the lab runs models. */
+  how: { summary: string };
 }
 
 const en: LabUi = {
@@ -218,7 +248,6 @@ const en: LabUi = {
     sample: 'Sample: intersection camera, 48 frames at 1 fps',
     sampleVideo: 'Highway traffic · 21 s video (Roboflow)',
     detector: 'Detector',
-    detTags: { contest: 'Competition data', extra: '+ BDD100K, UA-DETRAC', zeroShot: 'Zero-shot' },
     rate: 'Frames per second',
     fps: '{n} fps',
     run: 'Start tracking',
@@ -275,7 +304,6 @@ const en: LabUi = {
     pause: 'Pause',
     notAudio: 'This file is not audio the browser can play.',
     limit: 'The song is long, so only the first {n} s are used.',
-    separated: 'Separated {s} s of audio in {t} s.',
     notes: 'Found {n} notes in {t} s.',
     noNotes: 'No notes found in this part.',
     save: 'Download',
@@ -321,17 +349,37 @@ const en: LabUi = {
   },
   chips: { local: 'Runs locally', private: 'Nothing uploaded', open: 'Open source' },
   mobileNote: 'A computer is recommended. Phones have much less memory for these models, so a run can be slow or the browser may close the page.',
-  how: {
-    summary: "How it works",
-    items: [
-      "PyTorch models exported to ONNX and run by ONNX Runtime Web inside a Web Worker, so the page stays responsive.",
-      "With WebGPU the model runs on your graphics card. If the GPU supports shader-f16, weights and math are fp16 (reductions and softmax stay fp32 for accuracy); otherwise a copy with fp16 weights and fp32 math is used.",
-      "Without WebGPU it falls back to WebAssembly on the CPU, with that same fp16 weight, fp32 math copy.",
-      "Models download once from a CDN and stay in your browser's Cache Storage; your photos, videos and songs never leave the device.",
-      "Models with a fixed input size (SUNet), and every model on phones and tablets, process the photo in overlapping tiles blended back together; tracking runs detection, appearance features and Hungarian matching frame by frame.",
-      "The music tool always runs on the processor: Open-Unmix is built on LSTMs, which WebGPU cannot run, and passing them back and forth is slower than staying on the CPU. Songs go through in 10 s chunks with 1 s of context on each side.",
-    ],
+  device: {
+    label: 'Your device',
+    phone: 'Phone or tablet',
+    computer: 'Computer',
+    kinds: { discrete: 'Discrete GPU', integrated: 'Integrated GPU', software: 'Software renderer', unknown: 'GPU' },
+    gpu: '{kind} ({name})',
+    switchHint: 'Have a discrete GPU too? In Windows Settings, System, Display, Graphics, set your browser to High performance, then reopen it',
+    noGpu: 'No GPU available to the browser',
+    webgpu: 'Runs on the GPU (WebGPU)',
+    webgpuF16: 'Runs on the GPU (WebGPU, fp16)',
+    cpu: 'Runs on the processor (no WebGPU)',
+    ram: 'Memory about {n} GB (the total the browser reports)',
+    ramUnknown: 'Memory not reported by this browser',
+    need: 'Needs about {ram} of memory',
+    needGpu: 'Needs about {ram} of memory and {gpu} of graphics memory',
+    needWasm: 'Needs about {ram} of memory on the processor',
+    titles: { ok: 'Runs on this device', tight: 'Near the limit', tightPhone: 'Heavy for a phone', blocked: 'Not enough memory', unknown: 'Cannot be checked' },
+    details: {
+      tight: 'It may be slow, or the browser may close the page',
+      tightPhone: 'The browser may close the page',
+      blocked: 'More than the {budget} this tab can use',
+      blockedWasm: 'More than the 4 GB a page can use on the processor (WebAssembly)',
+      unknown: 'This browser does not report its memory',
+    },
+    tipsLabel: 'Suggestions',
+    tipSize: 'Try {px} px',
+    tipModel: 'Try {name}, which needs less',
+    tipWebgpu: 'Use Chrome or Edge with WebGPU to run it on the graphics card',
+    tipComputer: 'Run it on a computer',
   },
+  how: { summary: "How it works" },
 };
 
 const zhTw: LabUi = {
@@ -395,7 +443,6 @@ const zhTw: LabUi = {
     sample: '範例：路口監視器，每秒 1 格，共 48 格',
     sampleVideo: '高速公路車流 · 21 秒影片（Roboflow）',
     detector: '偵測模型',
-    detTags: { contest: '比賽資料', extra: '加 BDD100K、UA-DETRAC', zeroShot: '零樣本' },
     rate: '取樣頻率',
     fps: '每秒 {n} 格',
     run: '開始追蹤',
@@ -452,7 +499,6 @@ const zhTw: LabUi = {
     pause: '暫停',
     notAudio: '這個檔案不是瀏覽器能播放的音訊。',
     limit: '歌曲較長，只使用前 {n} 秒。',
-    separated: '已分離 {s} 秒的音訊，花了 {t} 秒。',
     notes: '找到 {n} 個音符，花了 {t} 秒。',
     noNotes: '這個聲部沒有找到音符。',
     save: '下載',
@@ -498,17 +544,37 @@ const zhTw: LabUi = {
   },
   chips: { local: '在本機執行', private: '不會上傳檔案', open: '開放原始碼' },
   mobileNote: '建議使用電腦瀏覽。手機能給模型的記憶體有限，執行可能較慢，或被瀏覽器強制關閉頁面。',
-  how: {
-    summary: "技術原理",
-    items: [
-      "PyTorch 模型匯出成 ONNX，由 ONNX Runtime Web 在 Web Worker 中執行，推論時頁面不會卡住。",
-      "支援 WebGPU 時直接用你的顯示卡運算。GPU 支援 shader-f16 就以 fp16 權重與運算執行（加總與 softmax 保留 fp32 以維持精度），否則改用 fp16 儲存權重、fp32 運算的版本。",
-      "不支援 WebGPU 時改用 CPU 上的 WebAssembly，同樣載入 fp16 權重、fp32 運算的版本。",
-      "模型只從 CDN 下載一次，之後存在瀏覽器的 Cache Storage；照片、影片與音檔全程不會離開你的裝置。",
-      "輸入尺寸固定的模型（SUNet），以及在手機和平板上的所有模型，都會把照片切成互相重疊的小塊，處理後再融合；車輛追蹤則逐格執行偵測、外觀特徵擷取與匈牙利演算法配對。",
-      "音源分離固定在 CPU 上執行：Open-Unmix 以 LSTM 為主，WebGPU 無法執行，來回搬移資料反而比直接用處理器慢。歌曲會切成 10 秒一段，前後各多看 1 秒。",
-    ],
+  device: {
+    label: '你的裝置',
+    phone: '手機或平板',
+    computer: '電腦',
+    kinds: { discrete: '獨立顯示卡', integrated: '內建顯示卡', software: '軟體模擬', unknown: '顯示卡' },
+    gpu: '{kind}（{name}）',
+    switchHint: '電腦還有獨立顯示卡的話：到 Windows 設定 > 系統 > 顯示器 > 圖形，把瀏覽器設為「高效能」，再重新開啟瀏覽器',
+    noGpu: '瀏覽器無法使用顯示卡',
+    webgpu: '以顯示卡執行（WebGPU）',
+    webgpuF16: '以顯示卡執行（WebGPU，fp16）',
+    cpu: '以處理器執行（不支援 WebGPU）',
+    ram: '記憶體約 {n} GB（瀏覽器回報的總量）',
+    ramUnknown: '這個瀏覽器不提供記憶體大小',
+    need: '約需 {ram} 記憶體',
+    needGpu: '約需 {ram} 記憶體與 {gpu} 顯示記憶體',
+    needWasm: '以處理器執行約需 {ram} 記憶體',
+    titles: { ok: '可以執行', tight: '接近上限', tightPhone: '對手機偏重', blocked: '記憶體不足', unknown: '無法確認' },
+    details: {
+      tight: '可能會很慢，或被瀏覽器關閉頁面',
+      tightPhone: '瀏覽器可能會關閉頁面',
+      blocked: '超過這個分頁可用的 {budget}',
+      blockedWasm: '超過處理器（WebAssembly）最多能用的 4 GB',
+      unknown: '這個瀏覽器不提供記憶體大小',
+    },
+    tipsLabel: '建議',
+    tipSize: '改用 {px} px',
+    tipModel: '改用 {name}，需求較低',
+    tipWebgpu: '改用支援 WebGPU 的 Chrome 或 Edge，以顯示卡執行',
+    tipComputer: '改用電腦執行',
   },
+  how: { summary: "技術原理" },
 };
 
 const zhCn: LabUi = {
@@ -572,7 +638,6 @@ const zhCn: LabUi = {
     sample: '示例：路口监控，每秒 1 帧，共 48 帧',
     sampleVideo: '高速公路车流 · 21 秒视频（Roboflow）',
     detector: '检测模型',
-    detTags: { contest: '比赛数据', extra: '加 BDD100K、UA-DETRAC', zeroShot: '零样本' },
     rate: '采样频率',
     fps: '每秒 {n} 帧',
     run: '开始追踪',
@@ -629,7 +694,6 @@ const zhCn: LabUi = {
     pause: '暂停',
     notAudio: '这个文件不是浏览器能播放的音频。',
     limit: '歌曲较长，只使用前 {n} 秒。',
-    separated: '已分离 {s} 秒的音频，用时 {t} 秒。',
     notes: '找到 {n} 个音符，用时 {t} 秒。',
     noNotes: '这个声部没有找到音符。',
     save: '下载',
@@ -675,17 +739,37 @@ const zhCn: LabUi = {
   },
   chips: { local: '在本机运行', private: '不会上传文件', open: '开源' },
   mobileNote: '建议使用电脑浏览。手机能给模型的内存有限，运行可能较慢，或被浏览器强制关闭页面。',
-  how: {
-    summary: "技术原理",
-    items: [
-      "PyTorch 模型导出为 ONNX，由 ONNX Runtime Web 在 Web Worker 中运行，推理时页面不会卡顿。",
-      "支持 WebGPU 时直接用你的显卡运算。GPU 支持 shader-f16 就以 fp16 权重与运算执行（求和与 softmax 保留 fp32 以维持精度），否则改用 fp16 存储权重、fp32 运算的版本。",
-      "不支持 WebGPU 时改用 CPU 上的 WebAssembly，同样加载 fp16 权重、fp32 运算的版本。",
-      "模型只从 CDN 下载一次，之后存在浏览器的 Cache Storage；照片、视频与音频全程不会离开你的设备。",
-      "输入尺寸固定的模型（SUNet），以及在手机和平板上的所有模型，都会把照片切成互相重叠的小块，处理后再融合；车辆追踪则逐帧执行检测、外观特征提取与匈牙利算法匹配。",
-      "音源分离固定在 CPU 上运行：Open-Unmix 以 LSTM 为主，WebGPU 无法运行，来回搬运数据反而比直接用处理器慢。歌曲会切成 10 秒一段，前后各多看 1 秒。",
-    ],
+  device: {
+    label: '你的设备',
+    phone: '手机或平板',
+    computer: '电脑',
+    kinds: { discrete: '独立显卡', integrated: '集成显卡', software: '软件模拟', unknown: '显卡' },
+    gpu: '{kind}（{name}）',
+    switchHint: '电脑还有独立显卡的话：到 Windows 设置 > 系统 > 屏幕 > 显示卡，把浏览器设为「高性能」，再重新打开浏览器',
+    noGpu: '浏览器无法使用显卡',
+    webgpu: '以显卡运行（WebGPU）',
+    webgpuF16: '以显卡运行（WebGPU，fp16）',
+    cpu: '以处理器运行（不支持 WebGPU）',
+    ram: '内存约 {n} GB（浏览器回报的总量）',
+    ramUnknown: '这个浏览器不提供内存大小',
+    need: '约需 {ram} 内存',
+    needGpu: '约需 {ram} 内存与 {gpu} 显存',
+    needWasm: '以处理器运行约需 {ram} 内存',
+    titles: { ok: '可以运行', tight: '接近上限', tightPhone: '对手机偏重', blocked: '内存不足', unknown: '无法确认' },
+    details: {
+      tight: '可能会很慢，或被浏览器关闭页面',
+      tightPhone: '浏览器可能会关闭页面',
+      blocked: '超过这个标签页可用的 {budget}',
+      blockedWasm: '超过处理器（WebAssembly）最多能用的 4 GB',
+      unknown: '这个浏览器不提供内存大小',
+    },
+    tipsLabel: '建议',
+    tipSize: '改用 {px} px',
+    tipModel: '改用 {name}，需求较低',
+    tipWebgpu: '改用支持 WebGPU 的 Chrome 或 Edge，以显卡运行',
+    tipComputer: '改用电脑运行',
   },
+  how: { summary: "技术原理" },
 };
 
 const ja: LabUi = {
@@ -749,7 +833,6 @@ const ja: LabUi = {
     sample: 'サンプル：交差点カメラ、毎秒 1 枚、48 フレーム',
     sampleVideo: '高速道路の車列 · 21 秒の動画（Roboflow）',
     detector: '検出モデル',
-    detTags: { contest: 'コンペのデータ', extra: 'BDD100K・UA-DETRAC 追加', zeroShot: 'ゼロショット' },
     rate: 'サンプリング',
     fps: '毎秒 {n} 枚',
     run: '追跡を開始',
@@ -806,7 +889,6 @@ const ja: LabUi = {
     pause: '一時停止',
     notAudio: 'このファイルはブラウザで再生できる音声ではありません。',
     limit: '曲が長いため、最初の {n} 秒だけ使います。',
-    separated: '{s} 秒の音声を {t} 秒で分離しました。',
     notes: '{t} 秒で {n} 個の音符が見つかりました。',
     noNotes: 'このパートでは音符が見つかりませんでした。',
     save: 'ダウンロード',
@@ -852,17 +934,37 @@ const ja: LabUi = {
   },
   chips: { local: 'ローカルで実行', private: 'アップロードなし', open: 'オープンソース' },
   mobileNote: 'パソコンでの利用をおすすめします。スマートフォンはモデルに使えるメモリが少なく、処理が遅くなったり、ブラウザがページを閉じたりすることがあります。',
-  how: {
-    summary: "技術的なしくみ",
-    items: [
-      "PyTorch モデルを ONNX に書き出し、ONNX Runtime Web が Web Worker 内で実行するため、推論中もページは固まりません。",
-      "WebGPU 対応環境ではグラフィックカードで計算します。GPU が shader-f16 に対応していれば重みと演算を fp16 で行い（総和や softmax は精度のため fp32）、非対応なら重みは fp16、演算は fp32 の版を使います。",
-      "WebGPU 非対応の場合は CPU 上の WebAssembly に切り替え、同じく重み fp16、演算 fp32 の版を使います。",
-      "モデルは CDN から一度だけダウンロードされ、ブラウザの Cache Storage に保存されます。写真、動画、音声が端末の外に出ることはありません。",
-      "入力サイズが固定のモデル（SUNet）と、スマートフォンやタブレットでのすべてのモデルは、写真を重なり合うタイルに分けて処理し、つなぎ合わせます。車両追跡ではフレームごとに検出、外観特徴の抽出、ハンガリアン法による対応付けを行います。",
-      "音源分離は常に CPU で実行します。Open-Unmix は LSTM が中心で WebGPU では実行できず、データを行き来させるより CPU だけで処理するほうが速いためです。曲は 10 秒ごとに区切り、前後 1 秒ずつ余分に見て処理します。",
-    ],
+  device: {
+    label: 'お使いのデバイス',
+    phone: 'スマートフォン・タブレット',
+    computer: 'パソコン',
+    kinds: { discrete: '専用 GPU', integrated: '内蔵 GPU', software: 'ソフトウェア描画', unknown: 'GPU' },
+    gpu: '{kind}（{name}）',
+    switchHint: '専用 GPU も搭載している場合：Windows の設定 > システム > ディスプレイ > グラフィックで、ブラウザーを「高パフォーマンス」にしてから開き直してください',
+    noGpu: 'ブラウザから GPU を使えません',
+    webgpu: 'GPU で実行（WebGPU）',
+    webgpuF16: 'GPU で実行（WebGPU、fp16）',
+    cpu: 'CPU で実行（WebGPU 非対応）',
+    ram: 'メモリ約 {n} GB（ブラウザーが報告する総量）',
+    ramUnknown: 'このブラウザはメモリ容量を公開していません',
+    need: 'メモリ約 {ram} が必要',
+    needGpu: 'メモリ約 {ram} とビデオメモリ約 {gpu} が必要',
+    needWasm: 'CPU 実行でメモリ約 {ram} が必要',
+    titles: { ok: '実行できます', tight: '上限に近い', tightPhone: 'スマホには重め', blocked: 'メモリ不足', unknown: '確認できません' },
+    details: {
+      tight: '遅くなったり、ブラウザがページを閉じたりすることがあります',
+      tightPhone: 'ブラウザがページを閉じることがあります',
+      blocked: 'このタブで使える {budget} を超えています',
+      blockedWasm: 'CPU 実行（WebAssembly）で使える上限 4 GB を超えています',
+      unknown: 'このブラウザはメモリ容量を公開していません',
+    },
+    tipsLabel: 'おすすめ',
+    tipSize: '{px} px を試す',
+    tipModel: '必要量の少ない {name} を試す',
+    tipWebgpu: 'WebGPU 対応の Chrome や Edge で GPU 実行する',
+    tipComputer: 'パソコンで実行する',
   },
+  how: { summary: "技術的なしくみ" },
 };
 
 export const labUi: Record<Locale, LabUi> = { en, 'zh-tw': zhTw, 'zh-cn': zhCn, ja };

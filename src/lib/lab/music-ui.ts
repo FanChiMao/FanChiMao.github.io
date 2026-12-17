@@ -36,8 +36,10 @@ export type MusicConfig = {
 
 const RATE = 44100;
 
-export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: AbortSignal; onBusy: (on: boolean) => void; localModels?: string | null }) {
+export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: AbortSignal; onBusy: (on: boolean) => void; localModels?: string | null; blocked?: () => boolean }) {
   const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
+  /** The device cannot run the models (requirements.ts): the run button stays off. */
+  const blocked = () => opts.blocked?.() ?? false;
   const stage = $<HTMLElement>('[data-music-stage]');
   const cv = $<HTMLCanvasElement>('[data-music-canvas]');
   const hud = $<HTMLElement>('[data-music-hud]');
@@ -624,7 +626,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
   const setBusy = (on: boolean) => {
     busy = on;
     opts.onBusy(on);
-    runBtn.disabled = on || !buffers.mix;
+    runBtn.disabled = on || !buffers.mix || blocked();
     fileInput.disabled = on;
     sampleBtns.forEach((b) => (b.disabled = on));
     root.querySelectorAll<HTMLInputElement>('[data-music-stem]').forEach((r) => (r.disabled = on));
@@ -642,7 +644,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
 
   // ---- Separation: the chosen part, and the rest as what is left of the mix.
   const separateNow = async () => {
-    if (!buffers.mix || busy) return;
+    if (!buffers.mix || busy || blocked()) return;
     pause();
     const stem = chosenStem();
     const mine = ++job;
@@ -674,7 +676,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       stemOf = stem;
       notes = [];
       clearScore();
-      say(fill(t.separated, { s: Math.round(mix.duration), t: (res.ms / 1000).toFixed(1) }));
+      say(''); // the result speaks for itself: no line about how long it took
       runLabel.textContent = t.again;
       choosePick('stem');
       root.dispatchEvent(new CustomEvent('music:done', { detail: 'separate' }));
@@ -807,7 +809,7 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
       name = fileName.replace(/\.[^.]+$/, '') || 'song';
       seek.max = String(Math.round(buf.duration * 10));
       player.hidden = false;
-      runBtn.disabled = false;
+      runBtn.disabled = blocked();
       setState('ready');
       refresh();
     } catch {
@@ -891,5 +893,9 @@ export function setupMusic(root: HTMLElement, cfg: MusicConfig, opts: { signal: 
     isBusy: () => busy,
     /** The panel just became visible: canvases can measure themselves now. */
     show: () => requestAnimationFrame(refresh),
+    /** The device check changed: the run button follows. */
+    gate: () => {
+      if (!busy) runBtn.disabled = !buffers.mix || blocked();
+    },
   };
 }

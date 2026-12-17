@@ -27,8 +27,11 @@ export type TrackRequest =
   | { type: 'start'; id: number; models: { det: TrackDetector; reid: { fp16: string; w16: string } }; width: number; height: number; backend: BackendChoice }
   | { type: 'frame'; id: number; index: number; frame: ImageBitmap };
 
-/** A detector: its two copies and the lowest score kept (the repo uses 0.25 for YOLOv9, 0.5 for YOLOv8). */
-export type TrackDetector = { fp16: string; w16: string; score: number };
+/**
+ * A detector: its two copies and the lowest score kept (the repo uses 0.25 for YOLOv9, 0.5 for YOLOv8).
+ * `input`: the one size it takes, for a model whose anchors were fixed when it was exported.
+ */
+export type TrackDetector = { fp16: string; w16: string; score: number; input?: { w: number; h: number } };
 
 export type TrackBox = { id: number; box: [number, number, number, number]; score: number };
 

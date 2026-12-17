@@ -1,0 +1,177 @@
+---
+/**
+ * Above a tool's run button: what the chosen model needs and whether this device has it, as the
+ * page script works it out (lib/lab/requirements.ts). Hidden until the device is known; the script
+ * fills the title, the amount, the meter, the details and the suggestions, and sets `data-level`
+ * (ok, tight, blocked, unknown), which picks the icon and the colour.
+ */
+import { Icon } from 'astro-icon/components';
+
+interface Props {
+  scope: 'restore' | 'track' | 'music';
+  tipsLabel: string;
+}
+const { scope, tipsLabel } = Astro.props;
+---
+
+<div class="need" data-need={scope} hidden aria-live="polite">
+  <div class="need__head">
+    <span class="need__icon" aria-hidden="true">
+      <Icon class="need__ico need__ico--ok" name="lucide:circle-check" />
+      <Icon class="need__ico need__ico--tight" name="lucide:triangle-alert" />
+      <Icon class="need__ico need__ico--blocked" name="lucide:circle-x" />
+      <Icon class="need__ico need__ico--unknown" name="lucide:circle-help" />
+    </span>
+    <span class="need__title" data-need-title></span>
+    <span class="need__amount" data-need-amount></span>
+  </div>
+  <span class="need__meter" data-need-meter aria-hidden="true"><span></span></span>
+  <p class="need__detail" data-need-detail></p>
+  <div class="need__tips" data-need-tips hidden>
+    <span class="need__tips-label">{tipsLabel}</span>
+    <ul data-need-tip-list></ul>
+  </div>
+</div>
+
+<style>
+  .need {
+    --tone: #30a46c;
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.7rem 0.85rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--tone) 32%, var(--border));
+    border-radius: var(--radius);
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--tone) 9%, transparent), color-mix(in srgb, var(--tone) 3%, transparent)),
+      var(--bg-elev, transparent);
+    transition:
+      border-color 0.25s ease,
+      background-color 0.25s ease;
+  }
+  .need[hidden] {
+    display: none;
+  }
+  .need[data-level='tight'] {
+    --tone: #f5a524;
+  }
+  .need[data-level='blocked'] {
+    --tone: #e5484d;
+  }
+  .need[data-level='unknown'] {
+    --tone: var(--text-2);
+  }
+
+  .need__head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .need__icon {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--tone) 16%, transparent);
+    color: var(--tone);
+  }
+  .need__ico {
+    display: none;
+    width: 15px;
+    height: 15px;
+  }
+  .need[data-level='ok'] .need__ico--ok,
+  .need[data-level='tight'] .need__ico--tight,
+  .need[data-level='blocked'] .need__ico--blocked,
+  .need[data-level='unknown'] .need__ico--unknown {
+    display: block;
+  }
+  .need__title {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    font-size: 0.86rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .need__amount {
+    flex: none;
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    white-space: nowrap;
+  }
+
+  /* Need against what there is; full means it does not fit. */
+  .need__meter {
+    position: relative;
+    height: 5px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-2) 16%, transparent);
+  }
+  .need__meter[hidden] {
+    display: none;
+  }
+  .need__meter > span {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--fill, 0) * 100%);
+    border-radius: inherit;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 70%, transparent), var(--tone));
+    transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .need__detail[hidden] {
+    display: none;
+  }
+  .need__detail {
+    margin: 0;
+    color: var(--text-2);
+    font-size: 0.8rem;
+    line-height: 1.5;
+  }
+  .need__tips {
+    display: grid;
+    gap: 0.3rem;
+    padding-top: 0.5rem;
+    border-top: 1px dashed color-mix(in srgb, var(--tone) 28%, var(--border));
+  }
+  .need__tips[hidden] {
+    display: none;
+  }
+  .need__tips-label {
+    color: var(--tone);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+  .need__tips ul {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .need__tips :global(li) {
+    position: relative;
+    padding-left: 1rem;
+    color: var(--text);
+    font-size: 0.8rem;
+    line-height: 1.45;
+  }
+  .need__tips :global(li)::before {
+    content: '→';
+    position: absolute;
+    left: 0;
+    color: var(--tone);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .need,
+    .need__meter > span {
+      transition: none;
+    }
+  }
+</style>

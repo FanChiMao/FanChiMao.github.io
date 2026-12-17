@@ -30,6 +30,8 @@ let reidLoading: Promise<void> | null = null;
 let detFor = ''; // the fp16 URL of the detector in `det`
 let detLoading: Promise<void> | null = null;
 let score = 0.25;
+/** The detector's fixed input size, if it has one: every frame is letterboxed into it. */
+let fixed: { w: number; h: number } | null = null;
 let tracker: Tracker | null = null;
 let job = 0;
 
@@ -68,11 +70,12 @@ const canvas = (w: number, h: number) => {
 };
 
 async function detect(frame: ImageBitmap): Promise<{ box: Box; score: number }[]> {
-  const s = SIZE / Math.max(frame.width, frame.height);
+  // The frame goes in at the top left, grey around it, so a box maps back by the scale alone.
+  const s = fixed ? Math.min(fixed.w / frame.width, fixed.h / frame.height) : SIZE / Math.max(frame.width, frame.height);
   const w = Math.round(frame.width * s);
   const h = Math.round(frame.height * s);
-  const W = Math.ceil(w / 32) * 32;
-  const H = Math.ceil(h / 32) * 32;
+  const W = fixed ? fixed.w : Math.ceil(w / 32) * 32;
+  const H = fixed ? fixed.h : Math.ceil(h / 32) * 32;
   const { ctx } = canvas(W, H);
   ctx.fillStyle = 'rgb(114,114,114)'; // YOLO's letterbox grey
   ctx.fillRect(0, 0, W, H);
@@ -142,6 +145,7 @@ async function handle(req: TrackRequest) {
     tracker = new Tracker(req.width, req.height);
     await load(req.models, req.backend); // the page sends one run at a time, so loads never overlap
     score = req.models.det.score;
+    fixed = req.models.det.input ?? null;
     post({ type: 'ready', id: req.id });
     return;
   }

@@ -29,7 +29,7 @@ export type TrackConfig = {
 type Source = { kind: 'frames'; frames: string[]; pick: number } | { kind: 'video'; file: File; pick?: number };
 type Frame = { jpeg: Blob; boxes: TrackBox[] };
 
-export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: AbortSignal; onBusy: (on: boolean) => void; localModels?: string | null }) {
+export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: AbortSignal; onBusy: (on: boolean) => void; localModels?: string | null; blocked?: () => boolean }) {
   const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
   const stage = $<HTMLElement>('[data-track-stage]');
   const cv = $<HTMLCanvasElement>('[data-track-canvas]');
@@ -51,6 +51,8 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
   const frameLabel = $<HTMLElement>('[data-track-frame]');
   const carsLabel = $<HTMLElement>('[data-track-cars]');
   const { text: t, status, signal } = { ...cfg, signal: opts.signal };
+  /** The device cannot run the chosen detector (requirements.ts): the run button stays off. */
+  const blocked = () => opts.blocked?.() ?? false;
 
   const detectors = structuredClone(cfg.detectors);
   const reid = structuredClone(cfg.reid);
@@ -356,7 +358,7 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
   };
 
   const run = async () => {
-    if (!source || busy) return;
+    if (!source || busy || blocked()) return;
     pause();
     const mine = ++job;
     stopRequested = false;
@@ -438,7 +440,7 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
       end();
       reader?.done();
       setBusy(false);
-      runBtn.disabled = !source;
+      runBtn.disabled = !source || blocked();
     }
   };
 
@@ -454,7 +456,7 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
     sampleBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(next.pick === i)));
     lockRate(); // those frames are already 1 per second
     runLabel.textContent = t.run;
-    runBtn.disabled = false;
+    runBtn.disabled = blocked();
     say('');
     // A first look at what will be tracked.
     try {
@@ -544,5 +546,9 @@ export function setupTrack(root: HTMLElement, cfg: TrackConfig, opts: { signal: 
   });
 
   /** Called when the reader leaves this tool: playback stops, the result stays for when they return. */
-  return { leave: pause, isBusy: () => busy };
+  /** The device check changed (another detector): the run button follows. */
+  const gate = () => {
+    if (!busy) runBtn.disabled = !source || blocked();
+  };
+  return { leave: pause, isBusy: () => busy, gate };
 }
