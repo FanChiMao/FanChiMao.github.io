@@ -4,7 +4,7 @@ import { z } from 'astro/zod';
 import { ALBUM_CATEGORIES, JOURNEY_CATEGORIES } from './lib/admin-post';
 
 /** Topics on /articles/, in filter order. */
-export const articleTopics = ['denoising', 'restoration', 'low-light', 'tracking', 'video', 'audio'] as const;
+export const articleTopics = ['denoising', 'restoration', 'low-light', 'tracking', 'video', 'audio', 'on-device'] as const;
 export type ArticleTopic = (typeof articleTopics)[number];
 
 /** A string translated into every supported locale. */
